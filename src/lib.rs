@@ -24,7 +24,7 @@ use app::App;
 use config::{find_config_file, parse_hex_color, BackgroundMode, Config, TransparencyGrid};
 use viewport::{ScalingMode, UpscalingMethod};
 
-pub const VERSION: &str = "0.0.1";
+pub const VERSION: &str = "0.0.2";
 
 pub fn print_help() {
     println!(
