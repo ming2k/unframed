@@ -1,7 +1,6 @@
 //! Key sequence bindings using a Trie-based prefix tree.
 
-use lens::key;
-use lens::mods;
+use optics_ui::{key, mods};
 
 #[derive(Debug, Clone, Default)]
 struct BindNode {
@@ -178,7 +177,7 @@ pub fn parse_key_sequence(s: &str) -> Vec<String> {
 }
 
 /// Convert an input key code and modifier bitmask into a canonical key representation string.
-pub fn lens_key_to_string(code: i32, modifier_mask: u32) -> Option<String> {
+pub fn key_to_string(code: i32, modifier_mask: u32) -> Option<String> {
     let ctrl = (modifier_mask & mods::CTRL) != 0;
     let shift = (modifier_mask & mods::SHIFT) != 0;
     let alt = (modifier_mask & mods::ALT) != 0;

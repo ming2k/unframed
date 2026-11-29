@@ -1,8 +1,9 @@
 use std::fs::{self, File};
 use image::codecs::gif::GifEncoder;
 use image::{Delay, Frame, RgbaImage};
+use optics_gfx::{Canvas, CanvasPassOptions, Encoder};
 use unframed::app::App;
-use unframed::config::{BackgroundMode, Config, TransparencyGrid};
+use unframed::config::{pack_premul_color, BackgroundMode, Config, TransparencyGrid};
 use unframed::image_loader::load_image_from_bytes;
 use unframed::navigator::Navigator;
 use unframed::ppm::parse_pnm;
@@ -285,4 +286,126 @@ fn test_transparent_gif_and_backing_pipeline() {
 
     app.execute_command("trans next");
     assert_eq!(app.config.transparency_grid, TransparencyGrid::ChecksLight);
+}
+
+#[test]
+fn test_headless_cpu_display_list_scene_and_hidpi() {
+    // 1. Setup a 128x128 logical viewport with a 64x64 centered image (1:1 actual scale)
+    let config = Config {
+        width: 128,
+        height: 128,
+        background: BackgroundMode::Solid(pack_premul_color(0x10, 0x20, 0x30, 0xFF)),
+        transparency_grid: TransparencyGrid::ChecksLight,
+        scaling_mode: ScalingMode::None,
+        ..Default::default()
+    };
+
+    let mut app = App::new(config, vec![], None, vec![], vec![]);
+    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"></svg>"##;
+    let img = load_image_from_bytes(svg, Some("blank.svg")).expect("load blank svg");
+    app.viewport.reset(img.width, img.height);
+    app.current_image = Some(img);
+
+    // 2. Render at 1x scale onto a headless Optics CPU canvas via Encoder -> DisplayList
+    let mut enc = Encoder::new().expect("create encoder");
+    app.record_scene(&mut enc, 1.0, None, None);
+    let dl = enc.finish().expect("finish display list");
+    assert!(dl.command_count() > 0);
+
+    let mut canvas = Canvas::new_cpu(128, 128, 1.0).expect("create cpu canvas");
+    {
+        let session = canvas
+            .begin_session((), CanvasPassOptions::default())
+            .expect("begin cpu session");
+        session
+            .submit_display_list(&dl)
+            .expect("submit display list");
+        session.end().expect("end cpu session");
+    }
+
+    let (w, h, stride, pixels) = canvas.read_pixels().expect("read cpu pixels");
+    assert_eq!((w, h), (128, 128));
+    let px = |x: u32, y: u32| -> [u8; 4] {
+        let off = (y * stride + x * 4) as usize;
+        [pixels[off], pixels[off + 1], pixels[off + 2], pixels[off + 3]]
+    };
+
+    // Corner (4, 4) is outside the centered 64x64 image (which spans 32..96):
+    // must be solid window background (0x10, 0x20, 0x30, 0xFF)
+    assert_eq!(px(4, 4), [0x10, 0x20, 0x30, 0xFF]);
+
+    // Inside image bounds: tile (0, 0) at logical (36, 36) is light white (#FFFFFF),
+    // adjacent tile (1, 0) at logical (52, 36) is light gray (#CCCCCC).
+    assert_eq!(px(36, 36), [0xFF, 0xFF, 0xFF, 0xFF]);
+    assert_eq!(px(52, 36), [0xCC, 0xCC, 0xCC, 0xFF]);
+
+    // 3. Render at 2x HiDPI scale onto a 256x256 physical CPU canvas (128x128 logical)
+    let mut enc2 = Encoder::new().expect("create hidpi encoder");
+    app.record_scene(&mut enc2, 2.0, None, None);
+    let dl2 = enc2.finish().expect("finish hidpi display list");
+
+    let mut canvas2 = Canvas::new_cpu(256, 256, 1.0).expect("create 2x cpu canvas");
+    {
+        let session = canvas2
+            .begin_session((), CanvasPassOptions::default())
+            .expect("begin 2x session");
+        session
+            .submit_display_list(&dl2)
+            .expect("submit 2x display list");
+        session.end().expect("end 2x session");
+    }
+
+    let (w2, h2, stride2, pixels2) = canvas2.read_pixels().expect("read 2x pixels");
+    assert_eq!((w2, h2), (256, 256));
+    let px2 = |x: u32, y: u32| -> [u8; 4] {
+        let off = (y * stride2 + x * 4) as usize;
+        [
+            pixels2[off],
+            pixels2[off + 1],
+            pixels2[off + 2],
+            pixels2[off + 3],
+        ]
+    };
+
+    // Physical (8, 8) corresponds to logical (4, 4) -> solid background
+    assert_eq!(px2(8, 8), [0x10, 0x20, 0x30, 0xFF]);
+    // Physical (72, 72) corresponds to logical (36, 36) -> checkerboard tile (0, 0)
+    assert_eq!(px2(72, 72), [0xFF, 0xFF, 0xFF, 0xFF]);
+    // Physical (104, 72) corresponds to logical (52, 36) -> checkerboard tile (1, 0)
+    assert_eq!(px2(104, 72), [0xCC, 0xCC, 0xCC, 0xFF]);
+}
+
+#[test]
+fn test_bundled_sample_images_load_cleanly() {
+    let mut nav = Navigator::new();
+    nav.add("samples", false);
+    assert_eq!(
+        nav.len(),
+        9,
+        "Expected 9 bundled sample images in samples/ (README.md must be ignored)"
+    );
+
+    let mut found_animated = false;
+    for path in nav.all_paths() {
+        let bytes = fs::read(path).unwrap_or_else(|e| panic!("failed to read {path}: {e}"));
+        let decoded = load_image_from_bytes(&bytes, Some(path))
+            .unwrap_or_else(|e| panic!("failed to decode sample {path}: {e}"));
+        assert!(decoded.width > 0 && decoded.height > 0, "{path} has zero dimensions");
+        assert!(
+            !decoded.frames.is_empty(),
+            "{path} decoded with zero frames"
+        );
+        for frame in &decoded.frames {
+            assert_eq!(
+                frame.rgba.len(),
+                (decoded.width * decoded.height * 4) as usize,
+                "{path} frame buffer size mismatch"
+            );
+        }
+        if path.ends_with("05_animation_spinner.gif") {
+            assert_eq!(decoded.frames.len(), 12, "animated GIF should have 12 frames");
+            found_animated = true;
+        }
+    }
+    assert!(found_animated, "expected 05_animation_spinner.gif in samples/");
 }

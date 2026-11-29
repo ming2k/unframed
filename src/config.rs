@@ -9,7 +9,7 @@ use crate::viewport::{ScalingMode, UpscalingMethod};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum BackgroundMode {
-    Solid(u32), // flux_color
+    Solid(u32), // packed premultiplied ARGB color (optics_gfx_color)
     Checks,
 }
 
@@ -129,10 +129,10 @@ pub fn parse_hex_color(hex: &str, alpha: u8) -> Option<u32> {
     let r = u8::from_str_radix(&clean[0..2], 16).ok()?;
     let g = u8::from_str_radix(&clean[2..4], 16).ok()?;
     let b = u8::from_str_radix(&clean[4..6], 16).ok()?;
-    Some(pack_flux_color(r, g, b, alpha))
+    Some(pack_premul_color(r, g, b, alpha))
 }
 
-pub fn pack_flux_color(r: u8, g: u8, b: u8, a: u8) -> u32 {
+pub fn pack_premul_color(r: u8, g: u8, b: u8, a: u8) -> u32 {
     let a_u = a as u32;
     let r_p = ((r as u32 * a_u + 127) / 255) as u8;
     let g_p = ((g as u32 * a_u + 127) / 255) as u8;

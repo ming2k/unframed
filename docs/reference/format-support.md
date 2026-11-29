@@ -69,6 +69,6 @@ The parser conforms strictly to POSIX Netpbm semantics:
 
 ## 5. Color Spaces & GPU Presentation
 
-All decoded pixel data is normalized to **8-bit RGBA (Premultiplied)** format before being uploaded to GPU memory via `flux::Image`:
+All decoded pixel data is normalized to **8-bit RGBA (Premultiplied)** format before being uploaded to GPU memory via `optics_gfx::Image`:
 - Linear color packing ensures hardware-accelerated Vulkan sampling accurately blends translucent edges with background fills.
 - Non-standard channels (e.g. 1-bit monochrome or 16-bit grayscale) are automatically mapped to 32-bit RGBA during the decoding step.

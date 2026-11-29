@@ -220,24 +220,26 @@ pub fn run() {
     let initial_title = app.borrow().format_overlay_text(&config.title_text);
 
     // Initial window configuration
-    let iris_cfg = iris::Config::new(&initial_title)
+    let app_cfg = optics_app::Config::new(&initial_title)
         .expect("Valid window title")
         .app_id(&app_id)
         .expect("Valid app ID")
         .size(config.width, config.height);
 
+    let app_start = Rc::clone(&app);
+    let app_stop = Rc::clone(&app);
     let app_build = Rc::clone(&app);
-    let app_paint = Rc::clone(&app);
+    let app_record = Rc::clone(&app);
 
-    let build_cb = move |frame: &mut iris::Frame<'_>, input: &iris::Input| {
-        app_build.borrow_mut().on_build(frame, input);
-    };
+    let result = optics_app::Application::builder(app_cfg)
+        .on_start(move |host| app_start.borrow_mut().on_start(&host))
+        .on_stop(move |host| app_stop.borrow_mut().on_stop(&host))
+        .on_record(move |mut host| app_record.borrow_mut().on_record(&mut host))
+        .run(move |frame, input| {
+            app_build.borrow_mut().on_build(frame, input);
+        });
 
-    let paint_cb = move |paint_host: iris::PaintHost| {
-        app_paint.borrow_mut().on_paint(&paint_host);
-    };
-
-    if let Err(e) = iris::Application::run(iris_cfg, build_cb, Some(paint_cb)) {
+    if let Err(e) = result {
         eprintln!("Application error: {e}");
         std::process::exit(1);
     }

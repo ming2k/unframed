@@ -11,7 +11,7 @@ Before building Unframed, verify that your environment meets these requirements:
 1. **Rust Toolchain**: Rust 1.75 or later with Cargo (`rustc --version`).
 2. **Wayland Compositor**: Unframed is a pure Wayland application. An active Wayland session is required (`echo $WAYLAND_DISPLAY` should print e.g. `wayland-0`). X11 / XWayland is intentionally unsupported.
 3. **Vulkan Drivers**: An installed Vulkan driver ICD (`vulkaninfo` or driver packages such as `mesa-vulkan-drivers`, `vulkan-radeon`, `vulkan-intel`, or NVIDIA Vulkan).
-4. **Optics Graphics Stack**: The sibling repository `../optics` containing `iris`, `flux`, and `lens`.
+4. **Optics Graphics Stack**: The sibling repository `../optics` containing `optics-app`, `optics-window`, `optics-gfx`, and `optics-ui`.
 
 ---
 

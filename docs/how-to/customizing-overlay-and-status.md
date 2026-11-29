@@ -1,6 +1,6 @@
 # How-to: Customizing Overlay and Status Display
 
-Unframed provides a customizable on-screen display (OSD) overlay rendered directly above the canvas using `lens`.
+Unframed provides a customizable on-screen display (OSD) overlay rendered directly above the canvas using `optics-ui`.
 
 ---
 

@@ -6,7 +6,7 @@ This document explains the frame execution model, display pacing, and HiDPI hand
 
 ## 1. The Per-Frame Life Cycle
 
-Each frame driven by `iris` executes in two strictly ordered phases:
+Each frame driven by `optics-app` / `optics-window` executes in two strictly ordered phases (bracketed by one-shot `on_start` and `on_stop` lifecycle hooks):
 
 ```text
 [Input Events Accumulated from Wayland compositor]
@@ -14,22 +14,25 @@ Each frame driven by `iris` executes in two strictly ordered phases:
                       ▼
             Phase 1: on_build()
       - Drain IPC channel commands
-      - Process keyboard shortcuts & console input
+      - Process keyboard shortcuts & console input (via optics_ui::Input)
       - Handle mouse drag (pan) and wheel (zoom)
       - Check file modification timestamps
-      - Tick GIF/WebP animation timers
-      - Render UI Chrome via lens (Overlay & Console)
+      - Tick GIF/WebP animation & slideshow timers
+      - Render UI Chrome via optics-ui (Overlay & Console)
       - Decide display cadence:
-          * If needs_redraw || is_animating: request_animation_frame()
-          * Else: paint_mark_static()
+          * If needs_redraw || gpu_needs_upload: record & present;
+            arm schedule_wake_ms() or request_animation_frame() if timer active
+          * Else: record_mark_static();
+            arm schedule_wake_ms() if timer active
                       │
                       ▼
-            Phase 2: on_paint()
-      - Apply HiDPI scale factor: canvas.scale(scale, scale)
-      - Draw background (Solid or Checks)
-      - Transform canvas (translate center, scale, mirror, rotate)
-      - Draw image with selected Sampler (Linear or Nearest)
-      - Restore canvas
+            Phase 2: on_record()
+      - Upload pending frame via Image::update_region (COW) / Image::from_bytes
+      - Apply HiDPI scale factor: enc.scale(scale, scale)
+      - Record background (Solid or Checks) into optics_gfx::Encoder
+      - Transform encoder (translate center, scale, mirror, rotate)
+      - Record culled transparency grid & sampled image quad
+      - Restore encoder -> published as immutable DisplayList
                       │
                       ▼
 [GPU Submit -> Present to Wayland Compositor (wp_presentation / xdg_surface)]
@@ -41,9 +44,9 @@ Each frame driven by `iris` executes in two strictly ordered phases:
 
 Traditional image viewers either poll continuously (burning GPU power) or block on socket events (dropping animation frames).
 
-`ufm` combines `optics`'s two-tier cadence model:
-- **Low-Power Idle**: When an image is loaded and static, `ufm` signals `iris::paint_mark_static()`. The backend skips the entire acquire → clear → paint → present cycle, achieving 0% GPU utilization while idle.
-- **Active Animation**: When playing an animated GIF, transitioning in a slideshow, or responding to mouse drags, `iris::request_animation_frame()` sustains the active compositor refresh rate (e.g. 144Hz / 240Hz).
+`ufm` combines `optics-window`'s precision cadence model:
+- **Low-Power Idle**: When an image is loaded and static, `ufm` signals `optics_window::record_mark_static()`. The backend skips the entire record → clear → submit → present cycle, achieving 0% GPU utilization while idle.
+- **Deadline-Driven Animation & Slideshow**: When playing an animated GIF/WebP or advancing a slideshow, `ufm` computes the exact millisecond deadline to the next frame/slide and calls `optics_window::schedule_wake_ms(ms)` (falling back to `optics_window::request_animation_frame()` for sub-16ms cadences), avoiding unnecessary high-refresh spinning between discrete frames.
 
 ---
 
@@ -54,12 +57,13 @@ Wayland compositors negotiate buffer scaling via `wl_surface.preferred_buffer_sc
 - Window dimensions and mouse inputs are in **logical coordinates**.
 - Vulkan swapchain framebuffers operate in **physical device pixels**.
 
-In `on_paint()`, `ufm` wraps drawing in:
+In `on_record()`, `ufm` wraps recording in:
 ```rust
-let scale = paint_host.scale();
-canvas.save();
-canvas.scale(scale, scale);
-// Draw in logical coordinates (0.0 to win_w, win_h)
-canvas.restore();
+let scale = host.scale();
+let mut enc = host.encoder();
+enc.save();
+enc.scale(scale, scale);
+// Record in logical coordinates (0.0 to win_w, win_h)
+enc.restore();
 ```
 This guarantees that viewport centering, mouse panning, and checkerboard tiles remain identical in logical visual proportion regardless of whether the output is a 1x 1080p monitor or a 2x 4K HiDPI laptop display.

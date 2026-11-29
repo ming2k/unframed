@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <defs>
+    <linearGradient id="orbA" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff6b35" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#8338ec" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient id="orbB" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00bbf9" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#00f5d4" stop-opacity="0.85"/>
+    </linearGradient>
+    <linearGradient id="cardBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#141824" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#1e293b" stop-opacity="0.72"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Subtle vector frame guides (transparent background outside) -->
+  <rect x="24" y="24" width="752" height="552" rx="28" fill="none" stroke="#94a3b8" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="10 8"/>
+
+  <!-- Geometric vector orbs -->
+  <circle cx="250" cy="280" r="165" fill="url(#orbA)"/>
+  <circle cx="555" cy="315" r="145" fill="url(#orbB)"/>
+  <polygon points="400,72 470,192 330,192" fill="#fee440" fill-opacity="0.88"/>
+
+  <!-- Translucent center card -->
+  <rect x="175" y="185" width="450" height="230" rx="24" fill="url(#cardBg)" stroke="#ffffff" stroke-opacity="0.28" stroke-width="2"/>
+
+  <!-- Crisp vector typography -->
+  <text x="400" y="275" font-family="sans-serif" font-size="56" font-weight="700" fill="#ffffff" text-anchor="middle">unframed</text>
+  <text x="400" y="320" font-family="monospace" font-size="22" fill="#38bdf8" text-anchor="middle">ufm · SVG Vector Sample</text>
+  <text x="400" y="362" font-family="sans-serif" font-size="16" fill="#cbd5e1" text-anchor="middle">Wayland Native · Optics Vulkan 1.3 · Zoom (+ / -) &amp; Backing (b)</text>
+
+  <!-- Corner crosshairs -->
+  <g stroke="#e2e8f0" stroke-width="2" stroke-opacity="0.75">
+    <path d="M50 70 H90 M70 50 V90"/>
+    <path d="M710 70 H750 M730 50 V90"/>
+    <path d="M50 530 H90 M70 510 V550"/>
+    <path d="M710 530 H750 M730 510 V550"/>
+  </g>
+</svg>

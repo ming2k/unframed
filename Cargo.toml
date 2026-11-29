@@ -5,11 +5,15 @@ edition = "2021"
 default-run = "ufm"
 
 [dependencies]
-iris = { path = "../optics/bindings/iris-rs/crates/iris" }
-flux = { path = "../optics/bindings/flux-rs/crates/flux" }
-lens = { path = "../optics/bindings/lens-rs/crates/lens" }
+optics-app = { path = "../optics/crates/optics-app" }
+optics-gfx = { path = "../optics/crates/optics-gfx" }
+optics-ui = { path = "../optics/crates/optics-ui" }
+optics-window = { path = "../optics/crates/optics-window" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "tga", "pnm", "qoi", "ico", "hdr", "ff"] }
 resvg = "0.45"
+
+[build-dependencies]
+optics-build = { path = "../optics/crates/optics-build" }
 
 [lib]
 name = "unframed"

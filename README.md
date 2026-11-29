@@ -1,16 +1,16 @@
 # unframed (`ufm`)
 
-An ultra-fast, modern, Wayland-native image viewer written in Rust and powered by the **Optics** (`iris` + `flux` + `lens`) graphics stack.
+An ultra-fast, modern, Wayland-native image viewer written in Rust and powered by the **Optics** (`optics-app` + `optics-window` + `optics-gfx` + `optics-ui`) graphics stack.
 
 ---
 
 ## Highlights
 
-- **Pure Wayland Architecture**: Tailored exclusively for modern Wayland desktop compositors (Sway, Hyprland, GNOME Wayland, KDE Plasma Wayland, River, etc.). Built from scratch without legacy X11 baggage, featuring zero-overhead native Wayland protocols and Vulkan dynamic rendering via `optics`.
+- **Pure Wayland Architecture**: Tailored exclusively for modern Wayland desktop compositors (Sway, Hyprland, GNOME Wayland, KDE Plasma Wayland, River, etc.). Built from scratch without legacy X11 baggage, featuring zero-overhead native Wayland protocols and Vulkan 1.3 dynamic rendering via `optics`.
 - **Powered by Optics Graphics Stack**:
-  - **`iris`**: Direct Wayland platform shell, xdg-shell integration, display-driven event pacing, and window state management.
-  - **`flux`**: High-performance Vulkan 2D canvas foundation for hardware-accelerated image drawing, sub-pixel transformations, and linear / nearest-neighbour sampling.
-  - **`lens`**: Immediate-mode UI system rendering crisp OSD overlays and the command console.
+  - **`optics-app` / `optics-window`**: Direct Wayland platform shell, xdg-shell integration, display-driven event pacing (`record_mark_static` / `schedule_wake_ms`), deterministic `on_start`/`on_stop` lifecycle, and window state management.
+  - **`optics-gfx`**: High-performance Vulkan 1.3 2D canvas & immutable display-list encoder (`Encoder` → `DisplayList`) for hardware-accelerated image drawing, COW texture uploads, sub-pixel transformations, linear / nearest-neighbour sampling, and headless CPU rasterization.
+  - **`optics-ui`**: Immediate-mode UI system rendering crisp OSD overlays and the command console.
 - **Comprehensive Format Support**:
   - **SVG**: Crisp vector rendering via `resvg` / `usvg` with arbitrary scaling.
   - **Netpbm Family**: Full Netpbm support including P1/P4 (PBM), P2/P5 (PGM), P3/P6 (PPM), and P7 (PAM).
@@ -42,15 +42,21 @@ Ensure you have:
 - Wayland compositor (`WAYLAND_DISPLAY` set)
 - Optics libraries compiled in `../optics` (or installed system-wide)
 
-### Build with Cargo
+### Build & Quick Run with Cargo
 
 ```bash
+# Build release binaries
 cargo build --release
+
+# Or run directly with the bundled sample images (OSD overlay enabled)
+cargo run -- -d samples
 ```
 
 Binaries will be placed in `target/release/`:
 - **`ufm`**: Primary image viewer binary (aliased as `unframed`)
 - **`ufm-msg`**: IPC client utility (aliased as `unframed-msg`)
+
+For detailed build options, per-feature `cargo run` verification commands, IPC testing, and troubleshooting, see the [Build & Run Guide](docs/dev/build-and-run.md).
 
 ---
 
@@ -172,7 +178,7 @@ Refer to the in-depth documentation following the Diátaxis model:
 - [Architecture Decision Records (ADRs)](docs/adr/0001-wayland-only-architecture-with-optics.md)
 - [Development & Subsystems Topology](docs/dev/subsystems.md)
 - [Development & Testing Strategy](docs/dev/testing.md)
-- [Manual Testing & Verification Runbook](docs/dev/manual-testing.md)
+- [Build & Run Guide](docs/dev/build-and-run.md)
 
 ---
 

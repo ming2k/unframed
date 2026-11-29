@@ -65,8 +65,8 @@ impl IpcServer {
                             let trimmed = line.trim().to_string();
                             if !trimmed.is_empty() {
                                 let _ = tx_conn.send(trimmed);
-                                let _ = iris::post_to_main_thread(|| {
-                                    iris::request_animation_frame();
+                                let _ = optics_window::post_to_main_thread(|| {
+                                    optics_window::request_animation_frame();
                                 });
                             }
                         }

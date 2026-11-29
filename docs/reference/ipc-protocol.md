@@ -21,7 +21,7 @@ Sockets are resolved and created in the following order:
 - **Encoding**: UTF-8 plain text.
 - **Framing**: Line-delimited (`\n`).
 - **Direction**: Unidirectional command ingestion. Clients write a command line and may close immediately.
-- **Thread Safety**: Sockets are serviced by worker threads. Each received command posts an event directly to the Wayland main loop via `iris::post_to_main_thread` and requests an immediate animation frame.
+- **Thread Safety**: Sockets are serviced by worker threads. Each received command posts an event directly to the Wayland main loop via `optics_window::post_to_main_thread` and requests an immediate animation frame.
 
 ```text
 ┌──────────────────────┐                     ┌───────────────────────────┐

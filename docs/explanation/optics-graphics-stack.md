@@ -1,6 +1,6 @@
 # The Optics Graphics Stack: Pure Wayland & Vulkan Dynamic Rendering
 
-This article explains the technical rationale behind choosing the **Optics** stack (`iris` + `flux` + `lens`) as Unframed's rendering and platform foundation, and why legacy X11 abstractions were completely omitted.
+This article explains the technical rationale behind choosing the **Optics** stack (`optics-app` + `optics-window` + `optics-gfx` + `optics-ui`) as Unframed's rendering and platform foundation, and why legacy X11 abstractions were completely omitted.
 
 ---
 
@@ -29,15 +29,15 @@ Unframed unifies its platform shell, GPU canvas, and UI presentation under the *
                     │                                │
                     ▼                                ▼
 ┌───────────────────────────────────────┐ ┌──────────────────────────────┐
-│                 iris                  │ │             lens             │
+│     optics-app / optics-window        │ │          optics-ui           │
 │   Pure Wayland Shell & Event Loop     │ │   Immediate-Mode HUD & OSD   │
 └───────────────────┬───────────────────┘ └──────────────┬───────────────┘
                     │                                    │
                     └─────────────────┬──────────────────┘
                                       ▼
 ┌────────────────────────────────────────────────────────────────────────┐
-│                                 flux                                   │
-│            Vulkan 2D Dynamic Rendering Canvas & Samplers               │
+│                              optics-gfx                                │
+│       Vulkan 1.3 Dynamic Rendering Canvas, DisplayList & Samplers      │
 └─────────────────────────────────────┬──────────────────────────────────┘
                                       ▼
 ┌────────────────────────────────────────────────────────────────────────┐
@@ -48,31 +48,32 @@ Unframed unifies its platform shell, GPU canvas, and UI presentation under the *
 
 ---
 
-## 3. `iris`: Direct Wayland Shell & Frame Pacing
+## 3. `optics-window` & `optics-app`: Direct Wayland Shell & Frame Pacing
 
-`iris` acts as the native Wayland client substrate:
+`optics-window` (joined to `optics-ui` by `optics-app`) acts as the native Wayland client substrate:
 - **`xdg-shell` Integration**: Negotiates window states (`xdg_toplevel`), handles compositor resize requests, manages maximize/minimize states, and controls fullscreen transitions without external helper daemons.
-- **Display-Driven Event Loop**: Instead of busy-waiting or arbitrary `sleep()` loops, `iris` utilizes Wayland frame callbacks (`wl_surface.frame`). The compositor signals when the next hardware vertical blank (VSync) is approaching, allowing Unframed to render frames at the exact display refresh rate (60 Hz, 120 Hz, 144 Hz, 240 Hz+).
-- **Zero-Copy Surface Passing**: Surfaces are committed directly to compositor backbuffers via Wayland DRM / DMABUF mechanics.
+- **Display-Driven Event Loop**: Instead of busy-waiting or arbitrary `sleep()` loops, `optics-window` utilizes Wayland frame callbacks (`wl_surface.frame`), static-frame skipping (`record_mark_static()`), and one-shot timer wakes (`schedule_wake_ms()`).
+- **Deterministic Lifecycle**: `optics-app` invokes `on_start` after Vulkan device creation and `on_stop` before device teardown, guaranteeing deterministic GPU resource lifetimes.
 
 ---
 
-## 4. `flux`: Hardware-Accelerated Vulkan 2D Canvas
+## 4. `optics-gfx`: Hardware-Accelerated Vulkan 1.3 2D Canvas & Display Lists
 
-Rather than using legacy OpenGL with its global state machine and driver heuristics, `flux` builds directly upon Vulkan:
-- **Vulkan Dynamic Rendering**: `flux` leverages modern Vulkan dynamic rendering (`VK_KHR_dynamic_rendering`). This completely bypasses traditional `VkRenderPass` and `VkFramebuffer` allocation boilerplate, enabling direct rendering into swapchain attachments with minimal overhead.
-- **Dynamic Texture Management**: Decoded images are uploaded into GPU device-local memory as `flux::Image` textures. Memory layouts are optimized for parallel texture cache reads during sub-pixel scaling and rotation.
+Rather than using legacy OpenGL with its global state machine and driver heuristics, `optics-gfx` builds directly upon Vulkan 1.3:
+- **Vulkan Dynamic Rendering**: `optics-gfx` leverages modern Vulkan dynamic rendering (`VK_KHR_dynamic_rendering`), timeline semaphores, and bindless descriptors, eliminating traditional `VkRenderPass` and `VkFramebuffer` boilerplate.
+- **Immutable Display Lists (`Encoder` → `DisplayList`)**: Host canvas drawing is recorded into an immutable display list on the UI thread and submitted on the presentation pipeline.
+- **Dynamic Texture Management**: Decoded images are uploaded into GPU device-local memory as `optics_gfx::Image` textures, with automatic copy-on-write (COW) snapshots and in-place `Image::update_region` updates for animated frames.
 - **Dedicated Sampler Descriptors**:
   - `Linear` Sampler: Bilinear filtering configured with clamp-to-edge addressing.
   - `Nearest` Sampler: Point sampling for pixel art and icon analysis.
 
 ---
 
-## 5. `lens`: Immediate-Mode UI Simplicity
+## 5. `optics-ui`: Immediate-Mode UI Simplicity
 
 Traditional retained-mode GUI toolkits maintain complex scene graphs, layout solvers, and dirty-rectangle invalidation trees. For an image viewer, this introduces synchronization bugs where UI state diverges from image state.
 
-`lens` resolves this via the immediate-mode paradigm:
+`optics-ui` resolves this via the immediate-mode paradigm:
 - **Single-Pass Evaluation**: Every frame, the OSD overlay and console bar are evaluated on-demand from current application state.
 - **Vector Antialiased Text**: Glyphs are rasterized and blended directly on top of the image canvas with sub-pixel precision.
 - **Zero Layout Jitter**: Text elements compute their bounding boxes dynamically, ensuring HUD elements never glitch, flicker, or lag behind image pans and resizes.
