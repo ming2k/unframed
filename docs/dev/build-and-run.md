@@ -11,29 +11,22 @@ Before building, confirm your environment satisfies these requirements:
 | Requirement | Details |
 | :--- | :--- |
 | **Rust Toolchain** | Rust 1.75+ with Cargo (`rustc --version`, `cargo --version`). |
-| **Optics Sibling Checkout** | `Cargo.toml` resolves `optics-app`, `optics-window`, `optics-gfx`, `optics-ui`, and `optics-build` from `../optics/crates/*`. |
+| **Optics Native Libraries** | `Cargo.toml` pins a tagged `ming2k/optics` Git release and statically links Optics by default (`features = ["static"]`). Native libraries are discovered from system `pkg-config` or an uninstalled sibling build via `OPTICS_SOURCE_DIR` / `OPTICS_BUILD_DIR`. For cross-repo iteration against unpublished Optics changes, use the [Dev Worktree](dev-worktree.md) workflow. |
 | **Wayland Compositor** | **Pure Wayland only** (`[INV-WAYLAND-ONLY]`). An active Wayland session (`WAYLAND_DISPLAY` or `WAYLAND_SOCKET`) is required; X11 / XWayland is intentionally unsupported. |
 | **Vulkan 1.3 Driver** | A working Vulkan ICD (e.g., Mesa RADV / ANV or NVIDIA Vulkan) for GPU-accelerated rendering via `optics-gfx`. |
 
-Expected directory topology:
+Expected directory topology when building against a sibling Optics checkout:
 
 ```text
 <workspace-parent>/
-├── optics/
-│   └── crates/
-│       ├── optics-app/
-│       ├── optics-build/
-│       ├── optics-gfx/
-│       ├── optics-ui/
-│       └── optics-window/
-└── unframed/          # This repository
-    ├── Cargo.toml
-    ├── build.rs
-    ├── samples/       # Curated test images for `cargo run`
-    └── src/
+├── optics/            # Sibling Optics checkout (build/ or build-static-release/)
+├── unframed/          # Primary worktree on main (canonical, static Optics)
+└── unframed-dev/      # Optional linked worktree on dev (local Optics patch + dynamic link)
 ```
 
-> **Note on Shared Libraries (`rpath`)**: `build.rs` calls `optics_build::relay_rpaths(...)` to embed the local Optics library search paths into compiled binaries and test executables. You do **not** need to export `LD_LIBRARY_PATH` when running `cargo run` or `cargo test`.
+> **Note on Static vs. Dynamic Linking**:
+> - **`main` (`unframed/`)** statically links `liboptics_*.a` by default so release binaries carry no runtime dependency on a pre-1.0 Optics SONAME. Pass absolute paths `OPTICS_SOURCE_DIR="$PWD/../optics" OPTICS_BUILD_DIR="$PWD/../optics/build"` if Optics is not installed system-wide.
+> - **`dev` (`unframed-dev/`)** copies `.cargo/optics-local.toml` to `.cargo/config.toml`, patching Optics crates to `../optics/crates/*` and setting `OPTICS_DYNAMIC=1`. `build.rs` calls `optics_build::relay_rpaths(...)` to embed local search paths so you do **not** need to export `LD_LIBRARY_PATH`. See [Dev Worktree](dev-worktree.md).
 
 ---
 
@@ -64,7 +57,7 @@ cargo build --release
 
 ### Local Installation (Optional)
 
-To build release binaries and install them (along with the `.desktop` entry and default config) into `~/.local` (or `/usr/local` as root):
+To build release binaries with statically linked Optics (verifying via `readelf` that no shared `liboptics_*.so` or non-system `RPATH` is embedded) and install them along with the `.desktop` entry and default config into `~/.local` (or `/usr/local` as root):
 
 ```bash
 ./scripts/install.sh
@@ -73,6 +66,8 @@ To build release binaries and install them (along with the `.desktop` entry and 
 # Uninstall later:
 ./scripts/install.sh --uninstall
 ```
+
+If a sibling `../optics` checkout is present, `scripts/install.sh` automatically compiles release static archives in `../optics/build-static-release` before running `cargo build --locked --release`.
 
 ---
 
@@ -177,8 +172,12 @@ When modifying rendering, viewport math, input handling, OSD layout, or animatio
 - `ufm` intentionally does not link or fall back to X11/XWayland. Run it from a Wayland compositor session (Sway, Hyprland, River, GNOME Wayland, KDE Plasma Wayland, etc.) where `WAYLAND_DISPLAY` or `WAYLAND_SOCKET` is exported.
 - Headless unit/integration tests (`cargo test --all-targets`) do **not** require a Wayland display.
 
-### Cargo Cannot Find `../optics/crates/*`
-- Ensure the `optics` repository is cloned alongside `unframed` so `../optics/crates/optics-app/Cargo.toml` exists relative to this repository root.
+### Optics Build Script Cannot Find Native Libraries
+- On `main`, install the matching tagged Optics libraries system-wide or point Cargo at a compiled sibling checkout:
+  ```bash
+  OPTICS_SOURCE_DIR="$PWD/../optics" OPTICS_BUILD_DIR="$PWD/../optics/build" cargo check --locked
+  ```
+- In `../unframed-dev`, verify `.cargo/config.toml` exists (copied from `.cargo/optics-local.toml`) and `meson compile -C ../optics/build` has been run. See [Dev Worktree](dev-worktree.md).
 
 ### Vulkan Initialization Errors
 - Verify a Vulkan 1.3 driver is installed (`vulkaninfo --summary`). On Linux with Mesa, install `mesa-vulkan-drivers` (Debian/Ubuntu) or `vulkan-radeon` / `vulkan-intel` (Arch).

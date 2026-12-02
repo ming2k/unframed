@@ -11,17 +11,21 @@ Before building Unframed, verify that your environment meets these requirements:
 1. **Rust Toolchain**: Rust 1.75 or later with Cargo (`rustc --version`).
 2. **Wayland Compositor**: Unframed is a pure Wayland application. An active Wayland session is required (`echo $WAYLAND_DISPLAY` should print e.g. `wayland-0`). X11 / XWayland is intentionally unsupported.
 3. **Vulkan Drivers**: An installed Vulkan driver ICD (`vulkaninfo` or driver packages such as `mesa-vulkan-drivers`, `vulkan-radeon`, `vulkan-intel`, or NVIDIA Vulkan).
-4. **Optics Graphics Stack**: The sibling repository `../optics` containing `optics-app`, `optics-window`, `optics-gfx`, and `optics-ui`.
+4. **Optics Native Libraries**: Matching Optics native libraries installed system-wide (via `pkg-config`), or a compiled sibling checkout at `../optics` (`OPTICS_SOURCE_DIR="$PWD/../optics" OPTICS_BUILD_DIR="$PWD/../optics/build"`). Rust bindings (`optics-app`, `optics-window`, `optics-gfx`, `optics-ui`) are fetched automatically from the pinned Git tag in `Cargo.toml`.
 
 ---
 
 ## 2. Building Unframed
 
-Clone the repository and compile in release mode:
+Clone the repository and compile in release mode (statically linking Optics by default):
 
 ```bash
-cargo build --release
+cargo build --locked --release
+# Or, when building against an uninstalled sibling ../optics checkout:
+OPTICS_SOURCE_DIR="$PWD/../optics" OPTICS_BUILD_DIR="$PWD/../optics/build" cargo build --locked --release
 ```
+
+For local cross-repository iteration against unpublished Optics changes, see the [Dev Worktree Guide](../dev/dev-worktree.md).
 
 Upon successful compilation, the following binaries will be present in `target/release/`:
 - `unframed`: The primary image viewer application.

@@ -40,13 +40,13 @@ Ensure you have:
 - A working Rust toolchain (1.75+)
 - Vulkan graphics drivers (RADV, ANV, or NVIDIA Vulkan ICD)
 - Wayland compositor (`WAYLAND_DISPLAY` set)
-- Optics libraries compiled in `../optics` (or installed system-wide)
+- Optics native libraries installed system-wide, or compiled in a sibling `../optics` checkout (`OPTICS_SOURCE_DIR="$PWD/../optics" OPTICS_BUILD_DIR="$PWD/../optics/build"`)
 
 ### Build & Quick Run with Cargo
 
 ```bash
-# Build release binaries
-cargo build --release
+# Build release binaries (statically links Optics by default)
+cargo build --locked --release
 
 # Or run directly with the bundled sample images (OSD overlay enabled)
 cargo run -- -d samples
@@ -56,7 +56,7 @@ Binaries will be placed in `target/release/`:
 - **`ufm`**: Primary image viewer binary (aliased as `unframed`)
 - **`ufm-msg`**: IPC client utility (aliased as `unframed-msg`)
 
-For detailed build options, per-feature `cargo run` verification commands, IPC testing, and troubleshooting, see the [Build & Run Guide](docs/dev/build-and-run.md).
+For detailed build options, per-feature `cargo run` verification commands, IPC testing, and troubleshooting, see the [Build & Run Guide](docs/dev/build-and-run.md). For co-developing Unframed alongside unpublished local Optics changes, see the [Dev Worktree Guide](docs/dev/dev-worktree.md).
 
 ---
 
@@ -179,6 +179,7 @@ Refer to the in-depth documentation following the Diátaxis model:
 - [Development & Subsystems Topology](docs/dev/subsystems.md)
 - [Development & Testing Strategy](docs/dev/testing.md)
 - [Build & Run Guide](docs/dev/build-and-run.md)
+- [Dev Worktree (Local Optics Development)](docs/dev/dev-worktree.md)
 
 ---
 
