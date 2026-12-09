@@ -410,8 +410,8 @@ dependencies = [
 
 [[package]]
 name = "optics-app"
-version = "0.0.95"
-source = "git+https://github.com/ming2k/optics?tag=v0.0.95#d6d5d685f0e3c1a2f382b7a3b2833994e2ff75de"
+version = "0.0.104"
+source = "git+https://github.com/ming2k/optics?tag=v0.0.104#316d0f7e34ac1c227bb6f71e55629a883684d60c"
 dependencies = [
  "optics-app-sys",
  "optics-build",
@@ -422,8 +422,8 @@ dependencies = [
 
 [[package]]
 name = "optics-app-sys"
-version = "0.0.95"
-source = "git+https://github.com/ming2k/optics?tag=v0.0.95#d6d5d685f0e3c1a2f382b7a3b2833994e2ff75de"
+version = "0.0.104"
+source = "git+https://github.com/ming2k/optics?tag=v0.0.104#316d0f7e34ac1c227bb6f71e55629a883684d60c"
 dependencies = [
  "optics-build",
  "optics-gfx-sys",
@@ -433,8 +433,8 @@ dependencies = [
 
 [[package]]
 name = "optics-build"
-version = "0.0.95"
-source = "git+https://github.com/ming2k/optics?tag=v0.0.95#d6d5d685f0e3c1a2f382b7a3b2833994e2ff75de"
+version = "0.0.104"
+source = "git+https://github.com/ming2k/optics?tag=v0.0.104#316d0f7e34ac1c227bb6f71e55629a883684d60c"
 dependencies = [
  "bindgen",
  "pkg-config",
@@ -442,8 +442,8 @@ dependencies = [
 
 [[package]]
 name = "optics-gfx"
-version = "0.0.95"
-source = "git+https://github.com/ming2k/optics?tag=v0.0.95#d6d5d685f0e3c1a2f382b7a3b2833994e2ff75de"
+version = "0.0.104"
+source = "git+https://github.com/ming2k/optics?tag=v0.0.104#316d0f7e34ac1c227bb6f71e55629a883684d60c"
 dependencies = [
  "optics-build",
  "optics-gfx-sys",
@@ -451,16 +451,16 @@ dependencies = [
 
 [[package]]
 name = "optics-gfx-sys"
-version = "0.0.95"
-source = "git+https://github.com/ming2k/optics?tag=v0.0.95#d6d5d685f0e3c1a2f382b7a3b2833994e2ff75de"
+version = "0.0.104"
+source = "git+https://github.com/ming2k/optics?tag=v0.0.104#316d0f7e34ac1c227bb6f71e55629a883684d60c"
 dependencies = [
  "optics-build",
 ]
 
 [[package]]
 name = "optics-ui"
-version = "0.0.95"
-source = "git+https://github.com/ming2k/optics?tag=v0.0.95#d6d5d685f0e3c1a2f382b7a3b2833994e2ff75de"
+version = "0.0.104"
+source = "git+https://github.com/ming2k/optics?tag=v0.0.104#316d0f7e34ac1c227bb6f71e55629a883684d60c"
 dependencies = [
  "optics-build",
  "optics-gfx",
@@ -469,8 +469,8 @@ dependencies = [
 
 [[package]]
 name = "optics-ui-sys"
-version = "0.0.95"
-source = "git+https://github.com/ming2k/optics?tag=v0.0.95#d6d5d685f0e3c1a2f382b7a3b2833994e2ff75de"
+version = "0.0.104"
+source = "git+https://github.com/ming2k/optics?tag=v0.0.104#316d0f7e34ac1c227bb6f71e55629a883684d60c"
 dependencies = [
  "optics-build",
  "optics-gfx-sys",
@@ -478,8 +478,8 @@ dependencies = [
 
 [[package]]
 name = "optics-window"
-version = "0.0.95"
-source = "git+https://github.com/ming2k/optics?tag=v0.0.95#d6d5d685f0e3c1a2f382b7a3b2833994e2ff75de"
+version = "0.0.104"
+source = "git+https://github.com/ming2k/optics?tag=v0.0.104#316d0f7e34ac1c227bb6f71e55629a883684d60c"
 dependencies = [
  "optics-build",
  "optics-window-sys",
@@ -487,8 +487,8 @@ dependencies = [
 
 [[package]]
 name = "optics-window-sys"
-version = "0.0.95"
-source = "git+https://github.com/ming2k/optics?tag=v0.0.95#d6d5d685f0e3c1a2f382b7a3b2833994e2ff75de"
+version = "0.0.104"
+source = "git+https://github.com/ming2k/optics?tag=v0.0.104#316d0f7e34ac1c227bb6f71e55629a883684d60c"
 dependencies = [
  "optics-build",
  "optics-gfx-sys",
@@ -799,10 +799,6 @@ version = "0.0.2"
 dependencies = [
  "image",
  "optics-app",
- "optics-build",
- "optics-gfx",
- "optics-ui",
- "optics-window",
  "resvg",
 ]
 

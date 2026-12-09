@@ -155,6 +155,9 @@ check_no_optics_shared() {
 }
 
 if [[ "${DO_BUILD}" -eq 1 ]]; then
+    if [[ -f "${REPO_ROOT}/.cargo/config.toml" ]] && grep -Fqx '[patch."https://github.com/ming2k/optics"]' "${REPO_ROOT}/.cargo/config.toml"; then
+        die "refusing production build in local Optics patch mode (.cargo/config.toml active); run scripts/install.sh from the canonical main worktree"
+    fi
     command -v cargo >/dev/null 2>&1 || die "cargo not found in PATH"
 
     OPTICS_SRC=""

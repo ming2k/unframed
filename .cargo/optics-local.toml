@@ -1,7 +1,7 @@
 # Local-only source patches and dynamic-linking override for cross-repository
 # development with a sibling Optics checkout.
 #
-# Enable this file only in a linked development worktree (`../unframed-dev`):
+# Enable this file only in a linked development worktree (`../unframed-local`):
 #   cp .cargo/optics-local.toml .cargo/config.toml
 #   git config core.hooksPath .githooks
 #

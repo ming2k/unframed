@@ -1,7 +1,7 @@
-use std::fs::{self, File};
 use image::codecs::gif::GifEncoder;
 use image::{Delay, Frame, RgbaImage};
-use optics_gfx::{Canvas, CanvasPassOptions, Encoder};
+use optics_app::gfx::{Canvas, CanvasPassOptions, Encoder};
+use std::fs::{self, File};
 use unframed::app::App;
 use unframed::config::{pack_premul_color, BackgroundMode, Config, TransparencyGrid};
 use unframed::image_loader::load_image_from_bytes;
@@ -245,11 +245,26 @@ fn test_transparent_gif_and_backing_pipeline() {
         f2_img.put_pixel(0, 0, image::Rgba([0, 0, 0, 0]));
         f2_img.put_pixel(1, 1, image::Rgba([0, 0, 255, 255]));
 
-        encoder.encode_frame(Frame::from_parts(f1_img, 0, 0, Delay::from_numer_denom_ms(40, 1))).unwrap();
-        encoder.encode_frame(Frame::from_parts(f2_img, 0, 0, Delay::from_numer_denom_ms(40, 1))).unwrap();
+        encoder
+            .encode_frame(Frame::from_parts(
+                f1_img,
+                0,
+                0,
+                Delay::from_numer_denom_ms(40, 1),
+            ))
+            .unwrap();
+        encoder
+            .encode_frame(Frame::from_parts(
+                f2_img,
+                0,
+                0,
+                Delay::from_numer_denom_ms(40, 1),
+            ))
+            .unwrap();
     }
 
-    let loaded = load_image_from_bytes(&gif_bytes, Some("test_trans.gif")).expect("decode transparent gif");
+    let loaded =
+        load_image_from_bytes(&gif_bytes, Some("test_trans.gif")).expect("decode transparent gif");
     assert_eq!(loaded.frames.len(), 2);
     // Transparent pixel premultiplied check: alpha == 0 => rgba is 0
     assert_eq!(&loaded.frames[0].rgba[0..4], &[0, 0, 0, 0]);
@@ -327,7 +342,12 @@ fn test_headless_cpu_display_list_scene_and_hidpi() {
     assert_eq!((w, h), (128, 128));
     let px = |x: u32, y: u32| -> [u8; 4] {
         let off = (y * stride + x * 4) as usize;
-        [pixels[off], pixels[off + 1], pixels[off + 2], pixels[off + 3]]
+        [
+            pixels[off],
+            pixels[off + 1],
+            pixels[off + 2],
+            pixels[off + 3],
+        ]
     };
 
     // Corner (4, 4) is outside the centered 64x64 image (which spans 32..96):
@@ -390,7 +410,10 @@ fn test_bundled_sample_images_load_cleanly() {
         let bytes = fs::read(path).unwrap_or_else(|e| panic!("failed to read {path}: {e}"));
         let decoded = load_image_from_bytes(&bytes, Some(path))
             .unwrap_or_else(|e| panic!("failed to decode sample {path}: {e}"));
-        assert!(decoded.width > 0 && decoded.height > 0, "{path} has zero dimensions");
+        assert!(
+            decoded.width > 0 && decoded.height > 0,
+            "{path} has zero dimensions"
+        );
         assert!(
             !decoded.frames.is_empty(),
             "{path} decoded with zero frames"
@@ -403,9 +426,69 @@ fn test_bundled_sample_images_load_cleanly() {
             );
         }
         if path.ends_with("05_animation_spinner.gif") {
-            assert_eq!(decoded.frames.len(), 12, "animated GIF should have 12 frames");
+            assert_eq!(
+                decoded.frames.len(),
+                12,
+                "animated GIF should have 12 frames"
+            );
             found_animated = true;
         }
     }
-    assert!(found_animated, "expected 05_animation_spinner.gif in samples/");
+    assert!(
+        found_animated,
+        "expected 05_animation_spinner.gif in samples/"
+    );
+}
+
+#[test]
+fn test_headless_ui_on_build_console_touchpad_and_overlay() {
+    use optics_app::ui::{mods, Input, Ui};
+
+    let config = Config {
+        width: 800,
+        height: 600,
+        overlay_enabled: true,
+        overlay_text_color: pack_premul_color(0xFF, 0xCC, 0x00, 0xFF),
+        scaling_mode: ScalingMode::None,
+        ..Default::default()
+    };
+
+    let mut app = App::new(config, vec![], None, vec![], vec![]);
+    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"></svg>"##;
+    let img = load_image_from_bytes(svg, Some("box.svg")).expect("load svg");
+    app.viewport.reset(img.width, img.height);
+    app.current_image = Some(img);
+
+    let mut ui = Ui::headless().expect("create headless ui");
+
+    // 1. Continuous touchpad scroll zooms in proportionally
+    let scale_before = app.viewport.scale;
+    let mut scroll_in = Input::new((800.0, 600.0), 1.0 / 60.0);
+    scroll_in.set_cursor(400.0, 300.0);
+    scroll_in.set_scroll_pixels(0.0, 40.0);
+    ui.frame(&scroll_in, |frame| app.on_build(frame, &scroll_in));
+    assert!(
+        app.viewport.scale > scale_before,
+        "expected touchpad scroll_pixels to zoom in"
+    );
+
+    // 2. Pressing ':' activates console without inserting ':' into the buffer
+    let mut colon_in = Input::new((800.0, 600.0), 1.0 / 60.0);
+    colon_in.set_mods(mods::SHIFT);
+    colon_in.push_key(';' as i32, true, false);
+    colon_in.set_text(":");
+    ui.frame(&colon_in, |frame| app.on_build(frame, &colon_in));
+    assert!(app.console.active);
+    assert!(
+        app.console.buffer.is_empty(),
+        "opening ':' must not leak into console buffer, got {:?}",
+        app.console.buffer
+    );
+
+    // 3. Subsequent committed text routes cleanly into the console buffer
+    let mut text_in = Input::new((800.0, 600.0), 1.0 / 60.0);
+    text_in.set_text("next");
+    ui.frame(&text_in, |frame| app.on_build(frame, &text_in));
+    assert_eq!(app.console.buffer, "next");
+    assert_eq!(app.console.cursor_byte_offset(), 4);
 }

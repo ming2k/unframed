@@ -200,6 +200,10 @@ impl Console {
         self.cursor = self.buffer.chars().count();
     }
 
+    pub fn cursor_byte_offset(&self) -> usize {
+        self.char_to_byte_index(self.cursor)
+    }
+
     fn char_to_byte_index(&self, char_idx: usize) -> usize {
         self.buffer
             .char_indices()

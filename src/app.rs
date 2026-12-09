@@ -5,12 +5,13 @@ use std::process::Command;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Instant;
 
-use optics_app::{Frame, Input, RecordHost, StartHost, StopHost};
-use optics_gfx::{
-    sys as gfx_sys, AddressMode, Device, Encoder, Filter, Format, Image, Sampler, SamplerDesc,
+use optics_app::gfx::{
+    sys as gfx_sys, AddressMode, Device, Encoder, Error as GfxError, Filter, Format, Image,
+    Sampler, SamplerDesc,
 };
-use optics_ui::{key, mods, Color, MouseButton};
-use optics_window::dnd::DndAction;
+use optics_app::ui::{key, mods, Color, MouseButton};
+use optics_app::window::{self, dnd::DndAction};
+use optics_app::{Frame, Input, RecordHost, StartHost, StopHost};
 
 use crate::binds::{key_to_string, BindAction, Binds};
 use crate::commands::{default_aliases, split_words};
@@ -32,7 +33,7 @@ pub struct GpuResources {
 }
 
 impl GpuResources {
-    fn new(device: Device) -> Result<Self, optics_gfx::Error> {
+    fn new(device: Device) -> Result<Self, GfxError> {
         let linear_sampler = Sampler::new(
             &device,
             SamplerDesc {
@@ -464,11 +465,17 @@ impl App {
                 }
             }
             "next" => {
-                let offset = args.first().and_then(|s| s.parse::<isize>().ok()).unwrap_or(1);
+                let offset = args
+                    .first()
+                    .and_then(|s| s.parse::<isize>().ok())
+                    .unwrap_or(1);
                 self.next_image(offset);
             }
             "prev" => {
-                let offset = args.first().and_then(|s| s.parse::<isize>().ok()).unwrap_or(1);
+                let offset = args
+                    .first()
+                    .and_then(|s| s.parse::<isize>().ok())
+                    .unwrap_or(1);
                 self.prev_image(offset);
             }
             "goto" => {
@@ -643,14 +650,14 @@ impl App {
 
     pub fn on_build(&mut self, frame: &mut Frame<'_>, input: &Input) {
         if self.should_quit {
-            optics_window::window_close();
+            window::window_close();
             return;
         }
 
         if !self.initial_command_run {
             self.initial_command_run = true;
             if self.fullscreen {
-                optics_window::window_fullscreen();
+                window::window_fullscreen();
             }
             let cmds = self.startup_commands.clone();
             for c in cmds {
@@ -710,16 +717,19 @@ impl App {
         }
         self.last_cursor_pos = Some((cur_x, cur_y));
 
-        // Mouse scroll zooming
+        // Mouse wheel (discrete notches) and Wayland touchpad (continuous pixels, 40 px/notch per ADR-0036)
+        const SCROLL_PIXELS_PER_NOTCH: f32 = 40.0;
         let (_, scroll_y) = input.scroll();
-        if scroll_y != 0.0 {
+        let (_, scroll_px_y) = input.scroll_pixels();
+        let scroll_notches = scroll_y + scroll_px_y / SCROLL_PIXELS_PER_NOTCH;
+        if scroll_notches != 0.0 {
             let (img_w, img_h) = self
                 .current_image
                 .as_ref()
                 .map(|img| (img.width, img.height))
                 .unwrap_or((0, 0));
             if img_w > 0 && img_h > 0 {
-                let amount = if scroll_y > 0.0 { 1.5 } else { -1.5 };
+                let amount = (scroll_notches as f64) * 1.5;
                 self.viewport
                     .zoom(amount, ZoomSource::Mouse, cur_x, cur_y, img_w, img_h);
                 self.needs_redraw = true;
@@ -727,6 +737,7 @@ impl App {
         }
 
         // Process keyboard inputs
+        let mut console_just_activated = false;
         for k in input.pressed_keys() {
             if self.console.active {
                 match k.key {
@@ -792,6 +803,7 @@ impl App {
 
                 if is_colon {
                     self.console.activate();
+                    console_just_activated = true;
                     self.needs_redraw = true;
                     continue;
                 }
@@ -811,14 +823,23 @@ impl App {
             }
         }
 
-        // Route committed text into active console
-        if self.console.active && !committed_text.is_empty() {
+        // Route committed text into active console (skipping the ':' frame that opened it)
+        if self.console.active && !console_just_activated && !committed_text.is_empty() {
             for c in committed_text.chars() {
                 if !c.is_control() {
                     self.console.insert_char(c);
                     self.needs_redraw = true;
                 }
             }
+        }
+
+        // Report surrounding text context to Wayland text-input-v3 IME when console is active
+        if self.console.active {
+            frame.set_text_context(
+                &self.console.buffer,
+                self.console.cursor_byte_offset() as u32,
+                false,
+            );
         }
 
         // Check external file modification
@@ -880,15 +901,15 @@ impl App {
             self.needs_redraw = false;
             if let Some(ms) = next_wake_ms {
                 if ms <= 16 {
-                    optics_window::request_animation_frame();
+                    window::request_animation_frame();
                 } else {
-                    optics_window::schedule_wake_ms(ms);
+                    window::schedule_wake_ms(ms);
                 }
             }
         } else {
-            optics_window::record_mark_static();
+            window::record_mark_static();
             if let Some(ms) = next_wake_ms {
-                optics_window::schedule_wake_ms(ms);
+                window::schedule_wake_ms(ms);
             }
         }
 
@@ -898,10 +919,11 @@ impl App {
                 if let Some(payload) = drop_info.payload {
                     for line in payload.lines() {
                         let trimmed = line.trim();
-                        let path = if let Some(p) = optics_window::file_uri_to_path(trimmed) {
-                            p
-                        } else if let Some(p) = trimmed.strip_prefix("file://") {
-                            p.to_string()
+                        let path = if trimmed.starts_with("file://") {
+                            match window::file_uri_to_path(trimmed) {
+                                Some(p) => p,
+                                None => continue,
+                            }
                         } else {
                             trimmed.to_string()
                         };
@@ -926,16 +948,17 @@ impl App {
 
             let pos_bottom = self.config.overlay_position_bottom;
             let overlay_bg = Color::from_raw(self.config.overlay_bg_color);
+            let overlay_fg = Color::from_raw(self.config.overlay_text_color);
 
-            frame.column().show(|f| {
+            frame.column().show_flat(|f| {
                 if show_overlay && !pos_bottom {
                     if let Some(txt) = &overlay_text {
                         f.row()
                             .bg(overlay_bg)
                             .padding(8.0)
                             .corner_radii(4.0)
-                            .show(|f| {
-                                f.label(txt);
+                            .show_flat(|f| {
+                                f.text(txt).color(overlay_fg).show();
                             });
                     }
                 }
@@ -949,8 +972,8 @@ impl App {
                             .bg(overlay_bg)
                             .padding(8.0)
                             .corner_radii(4.0)
-                            .show(|f| {
-                                f.label(txt);
+                            .show_flat(|f| {
+                                f.text(txt).color(overlay_fg).show();
                             });
                     }
                 }
@@ -961,8 +984,8 @@ impl App {
                         .bg(Color::rgba(15, 15, 15, 230))
                         .padding(6.0)
                         .corner_radii(2.0)
-                        .show(|f| {
-                            f.label(&prompt_text);
+                        .show_flat(|f| {
+                            f.text(&prompt_text).show();
                         });
                 }
             });
@@ -1129,15 +1152,15 @@ impl App {
             }
         }
         self.should_quit = true;
-        optics_window::window_close();
+        window::window_close();
     }
 
     pub fn toggle_fullscreen(&mut self) {
         if self.fullscreen {
-            optics_window::window_windowed();
+            window::window_windowed();
             self.fullscreen = false;
         } else {
-            optics_window::window_fullscreen();
+            window::window_fullscreen();
             self.fullscreen = true;
         }
     }
@@ -1208,7 +1231,8 @@ impl App {
             .unwrap_or((0, 0));
         let mx = self.viewport.buffer_width * 0.5;
         let my = self.viewport.buffer_height * 0.5;
-        self.viewport.zoom(amount, ZoomSource::Keyboard, mx, my, w, h);
+        self.viewport
+            .zoom(amount, ZoomSource::Keyboard, mx, my, w, h);
     }
 
     pub fn zoom_actual(&mut self) {
@@ -1305,7 +1329,12 @@ impl App {
         let scaling_mode = self.viewport.scaling_mode.as_str().to_string();
         let upscaling_method = self.viewport.upscaling_method.as_str().to_string();
         let transparency = self.config.transparency_grid.name().to_string();
-        let loading = if self.current_image.is_some() { "0" } else { "1" }.to_string();
+        let loading = if self.current_image.is_some() {
+            "0"
+        } else {
+            "1"
+        }
+        .to_string();
         let cur_idx = if self.navigator.is_empty() {
             "0".to_string()
         } else {
@@ -1364,7 +1393,10 @@ mod tests {
         assert_eq!(app.viewport.scaling_mode, ScalingMode::Crop);
 
         app.execute_command("upscaling nearest");
-        assert_eq!(app.viewport.upscaling_method, UpscalingMethod::NearestNeighbour);
+        assert_eq!(
+            app.viewport.upscaling_method,
+            UpscalingMethod::NearestNeighbour
+        );
 
         app.execute_command("slideshow +5");
         assert_eq!(app.config.slideshow_duration, 5.0);
@@ -1392,7 +1424,8 @@ mod tests {
     fn test_app_overlay_formatting() {
         let config = Config::default();
         let app = App::new(config, vec![], None, vec![], vec![]);
-        let text = app.format_overlay_text("[$ufm_current_index/$ufm_file_count] $ufm_scaling_mode");
+        let text =
+            app.format_overlay_text("[$ufm_current_index/$ufm_file_count] $ufm_scaling_mode");
         assert_eq!(text, "[0/0] full");
     }
 

@@ -1,6 +1,6 @@
 //! Key sequence bindings using a Trie-based prefix tree.
 
-use optics_ui::{key, mods};
+use optics_app::ui::{key, mods};
 
 #[derive(Debug, Clone, Default)]
 struct BindNode {
@@ -314,10 +314,19 @@ mod tests {
         binds.add("gg", "goto 1");
         binds.add("<Shift+G>", "goto -1");
 
-        assert_eq!(binds.handle_key("q"), BindAction::Execute(vec!["quit".into()]));
+        assert_eq!(
+            binds.handle_key("q"),
+            BindAction::Execute(vec!["quit".into()])
+        );
         assert_eq!(binds.handle_key("g"), BindAction::Pending);
-        assert_eq!(binds.handle_key("g"), BindAction::Execute(vec!["goto 1".into()]));
-        assert_eq!(binds.handle_key("<Shift+G>"), BindAction::Execute(vec!["goto -1".into()]));
+        assert_eq!(
+            binds.handle_key("g"),
+            BindAction::Execute(vec!["goto 1".into()])
+        );
+        assert_eq!(
+            binds.handle_key("<Shift+G>"),
+            BindAction::Execute(vec!["goto -1".into()])
+        );
     }
 
     #[test]
@@ -326,10 +335,7 @@ mod tests {
         binds.add("<Shift+X>", "exec rm \"$ufm_current_file\"; close");
         assert_eq!(
             binds.handle_key("<Shift+X>"),
-            BindAction::Execute(vec![
-                "exec rm \"$ufm_current_file\"".into(),
-                "close".into()
-            ])
+            BindAction::Execute(vec!["exec rm \"$ufm_current_file\"".into(), "close".into()])
         );
     }
 }

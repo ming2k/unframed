@@ -123,7 +123,7 @@ impl Default for Config {
 
 pub fn parse_hex_color(hex: &str, alpha: u8) -> Option<u32> {
     let clean = hex.trim().trim_start_matches('#');
-    if clean.len() != 6 {
+    if clean.len() != 6 || !clean.is_ascii() {
         return None;
     }
     let r = u8::from_str_radix(&clean[0..2], 16).ok()?;
@@ -133,11 +133,7 @@ pub fn parse_hex_color(hex: &str, alpha: u8) -> Option<u32> {
 }
 
 pub fn pack_premul_color(r: u8, g: u8, b: u8, a: u8) -> u32 {
-    let a_u = a as u32;
-    let r_p = ((r as u32 * a_u + 127) / 255) as u8;
-    let g_p = ((g as u32 * a_u + 127) / 255) as u8;
-    let b_p = ((b as u32 * a_u + 127) / 255) as u8;
-    (a_u << 24) | ((r_p as u32) << 16) | ((g_p as u32) << 8) | (b_p as u32)
+    optics_app::ui::Color::rgba(r, g, b, a).raw()
 }
 
 pub fn find_config_file() -> Option<PathBuf> {
@@ -230,12 +226,16 @@ impl Config {
             }
             "width" => {
                 if let Ok(w) = val.parse::<i32>() {
-                    self.width = w;
+                    if w > 0 {
+                        self.width = w;
+                    }
                 }
             }
             "height" => {
                 if let Ok(h) = val.parse::<i32>() {
-                    self.height = h;
+                    if h > 0 {
+                        self.height = h;
+                    }
                 }
             }
             "initial_pan" => {
@@ -286,7 +286,9 @@ impl Config {
             }
             "slideshow_duration" => {
                 if let Ok(d) = val.parse::<f64>() {
-                    self.slideshow_duration = d;
+                    if d.is_finite() && d >= 0.0 {
+                        self.slideshow_duration = d;
+                    }
                 }
             }
             "suppress_default_binds" => {
@@ -349,11 +351,26 @@ mod tests {
 
     #[test]
     fn test_transparency_grid_parse_and_cycle() {
-        assert_eq!(TransparencyGrid::parse("checks-light"), Some(TransparencyGrid::ChecksLight));
-        assert_eq!(TransparencyGrid::parse("ps"), Some(TransparencyGrid::ChecksLight));
-        assert_eq!(TransparencyGrid::parse("checks-dark"), Some(TransparencyGrid::ChecksDark));
-        assert_eq!(TransparencyGrid::parse("white"), Some(TransparencyGrid::SolidWhite));
-        assert_eq!(TransparencyGrid::parse("black"), Some(TransparencyGrid::SolidBlack));
+        assert_eq!(
+            TransparencyGrid::parse("checks-light"),
+            Some(TransparencyGrid::ChecksLight)
+        );
+        assert_eq!(
+            TransparencyGrid::parse("ps"),
+            Some(TransparencyGrid::ChecksLight)
+        );
+        assert_eq!(
+            TransparencyGrid::parse("checks-dark"),
+            Some(TransparencyGrid::ChecksDark)
+        );
+        assert_eq!(
+            TransparencyGrid::parse("white"),
+            Some(TransparencyGrid::SolidWhite)
+        );
+        assert_eq!(
+            TransparencyGrid::parse("black"),
+            Some(TransparencyGrid::SolidBlack)
+        );
         assert_eq!(TransparencyGrid::parse("off"), Some(TransparencyGrid::Off));
         assert_eq!(TransparencyGrid::parse("invalid"), None);
 
@@ -376,5 +393,22 @@ mod tests {
         let mut cfg = Config::default();
         cfg.parse_ini(ini);
         assert_eq!(cfg.transparency_grid, TransparencyGrid::ChecksDark);
+    }
+
+    #[test]
+    fn test_parse_hex_color_multibyte_utf8_no_panic() {
+        // 6 UTF-8 bytes ("你好") must return None without slicing panic
+        assert_eq!(parse_hex_color("你好", 255), None);
+        assert_eq!(parse_hex_color("#你好", 255), None);
+        assert_eq!(parse_hex_color("zzzzzz", 255), None);
+    }
+
+    #[test]
+    fn test_config_rejects_non_positive_dimensions() {
+        let mut cfg = Config::default();
+        cfg.parse_ini("[options]\nwidth = 0\nheight = -100\nslideshow_duration = -5\n");
+        assert_eq!(cfg.width, 1280);
+        assert_eq!(cfg.height, 720);
+        assert_eq!(cfg.slideshow_duration, 0.0);
     }
 }

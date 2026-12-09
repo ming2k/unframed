@@ -12,6 +12,25 @@ use image::AnimationDecoder;
 use crate::ppm;
 use crate::svg;
 
+/// Maximum single-axis dimension accepted by custom decoders (PNM / SVG).
+pub const MAX_IMAGE_DIMENSION: u32 = 32_768;
+
+/// Maximum total pixel count accepted by custom decoders (64 MP ≈ 256 MiB RGBA).
+pub const MAX_IMAGE_PIXELS: usize = 64 * 1024 * 1024;
+
+/// Validate image dimensions and return the exact RGBA byte buffer size, or `None`
+/// if dimensions are zero, exceed safety caps, or overflow `usize`.
+pub fn checked_rgba_len(width: u32, height: u32) -> Option<usize> {
+    if width == 0 || height == 0 || width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION {
+        return None;
+    }
+    let pixels = (width as usize).checked_mul(height as usize)?;
+    if pixels > MAX_IMAGE_PIXELS {
+        return None;
+    }
+    pixels.checked_mul(4)
+}
+
 #[derive(Clone)]
 pub struct FrameData {
     pub rgba: Vec<u8>,
@@ -111,7 +130,8 @@ pub fn premultiply_rgba(rgba: &mut [u8]) {
 
 pub fn load_image_from_path(path_str: &str) -> Result<LoadedImage, String> {
     let path = Path::new(path_str);
-    let metadata = fs::metadata(path).map_err(|e| format!("Failed to read metadata for {path_str}: {e}"))?;
+    let metadata =
+        fs::metadata(path).map_err(|e| format!("Failed to read metadata for {path_str}: {e}"))?;
     let modified = metadata.modified().ok();
     let file_size = metadata.len();
 
@@ -128,7 +148,10 @@ pub fn load_image_from_bytes(data: &[u8], hint_path: Option<&str>) -> Result<Loa
         return Err("Empty image data".to_string());
     }
 
-    let is_svg_path = hint_path.map(|p| p.ends_with(".svg") || p.ends_with(".SVG")).unwrap_or(false);
+    let is_svg_path = hint_path
+        .and_then(|p| Path::new(p).extension())
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("svg") || e.eq_ignore_ascii_case("svgz"));
     if is_svg_path || svg::is_svg(data) {
         if let Some(svg_img) = svg::render_svg(data, None) {
             return Ok(LoadedImage {
@@ -166,7 +189,8 @@ pub fn load_image_from_bytes(data: &[u8], hint_path: Option<&str>) -> Result<Loa
                     b'3' | b'6' => "PPM",
                     b'7' => "PAM",
                     _ => "PNM",
-                }.to_string(),
+                }
+                .to_string(),
                 path: hint_path.map(|s| s.to_string()),
                 file_size: data.len() as u64,
                 modified: None,
@@ -249,8 +273,8 @@ pub fn load_image_from_bytes(data: &[u8], hint_path: Option<&str>) -> Result<Loa
     }
 
     // Standard static decoder via `image` crate (handles PNG, JPEG, BMP, TIFF, WebP static, QOI, Farbfeld, etc.)
-    let dynamic_img = image::load_from_memory(data)
-        .map_err(|e| format!("Image decode error: {e}"))?;
+    let dynamic_img =
+        image::load_from_memory(data).map_err(|e| format!("Image decode error: {e}"))?;
 
     let format_name = image::guess_format(data)
         .map(|f| format!("{f:?}"))
@@ -284,12 +308,11 @@ mod tests {
     fn test_load_png_bytes() {
         // Minimal 1x1 red PNG
         let png_bytes = [
-            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
-            0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-            0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xde, 0x00, 0x00, 0x00,
-            0x0c, 0x49, 0x44, 0x41, 0x54, 0x08, 0xd7, 0x63, 0xf8, 0xcf, 0xc0, 0x00,
-            0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xdd, 0x8d, 0xb0, 0x00, 0x00, 0x00,
-            0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00,
+            0x00, 0x90, 0x77, 0x53, 0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54, 0x08,
+            0xd7, 0x63, 0xf8, 0xcf, 0xc0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xdd, 0x8d,
+            0xb0, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
         ];
         let img = load_image_from_bytes(&png_bytes, None).expect("load png");
         assert_eq!(img.width, 1);

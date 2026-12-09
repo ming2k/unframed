@@ -154,12 +154,18 @@ fn scan_dir(dir: &Path, recursive: bool, out: &mut Vec<PathBuf>) {
     };
 
     for entry in entries.flatten() {
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
         let p = entry.path();
-        if p.is_dir() {
+        // Use `file_type()` (non-following) to avoid infinite recursion on circular symlinks.
+        if ft.is_dir() {
             if recursive {
                 scan_dir(&p, true, out);
             }
-        } else if is_supported_image_extension(&p) {
+        } else if (ft.is_file() || (ft.is_symlink() && p.is_file()))
+            && is_supported_image_extension(&p)
+        {
             out.push(p);
         }
     }
@@ -196,11 +202,6 @@ pub fn is_supported_image_extension(p: &Path) -> bool {
             | "tga"
             | "ico"
             | "hdr"
-            | "exr"
-            | "avif"
-            | "heic"
-            | "heif"
-            | "jxl"
     )
 }
 

@@ -10,8 +10,8 @@ Before building, confirm your environment satisfies these requirements:
 
 | Requirement | Details |
 | :--- | :--- |
-| **Rust Toolchain** | Rust 1.75+ with Cargo (`rustc --version`, `cargo --version`). |
-| **Optics Native Libraries** | `Cargo.toml` pins a tagged `ming2k/optics` Git release and statically links Optics by default (`features = ["static"]`). Native libraries are discovered from system `pkg-config` or an uninstalled sibling build via `OPTICS_SOURCE_DIR` / `OPTICS_BUILD_DIR`. For cross-repo iteration against unpublished Optics changes, use the [Dev Worktree](dev-worktree.md) workflow. |
+| **Rust Toolchain** | Rust 1.85+ with Cargo (`rustc --version`, `cargo --version`). |
+| **Optics Native Libraries** | `Cargo.toml` pins a tagged `ming2k/optics` Git release and statically links Optics by default (`features = ["static"]`). Native libraries are discovered from system `pkg-config` or an uninstalled sibling build via `OPTICS_SOURCE_DIR` / `OPTICS_BUILD_DIR`. For cross-repo iteration against unpublished Optics changes, use the [Local Worktree](local-worktree.md) workflow. |
 | **Wayland Compositor** | **Pure Wayland only** (`[INV-WAYLAND-ONLY]`). An active Wayland session (`WAYLAND_DISPLAY` or `WAYLAND_SOCKET`) is required; X11 / XWayland is intentionally unsupported. |
 | **Vulkan 1.3 Driver** | A working Vulkan ICD (e.g., Mesa RADV / ANV or NVIDIA Vulkan) for GPU-accelerated rendering via `optics-gfx`. |
 
@@ -21,12 +21,12 @@ Expected directory topology when building against a sibling Optics checkout:
 <workspace-parent>/
 ├── optics/            # Sibling Optics checkout (build/ or build-static-release/)
 ├── unframed/          # Primary worktree on main (canonical, static Optics)
-└── unframed-dev/      # Optional linked worktree on dev (local Optics patch + dynamic link)
+└── unframed-local/      # Optional linked worktree on local (local Optics patch + dynamic link)
 ```
 
 > **Note on Static vs. Dynamic Linking**:
 > - **`main` (`unframed/`)** statically links `liboptics_*.a` by default so release binaries carry no runtime dependency on a pre-1.0 Optics SONAME. Pass absolute paths `OPTICS_SOURCE_DIR="$PWD/../optics" OPTICS_BUILD_DIR="$PWD/../optics/build"` if Optics is not installed system-wide.
-> - **`dev` (`unframed-dev/`)** copies `.cargo/optics-local.toml` to `.cargo/config.toml`, patching Optics crates to `../optics/crates/*` and setting `OPTICS_DYNAMIC=1`. `build.rs` calls `optics_build::relay_rpaths(...)` to embed local search paths so you do **not** need to export `LD_LIBRARY_PATH`. See [Dev Worktree](dev-worktree.md).
+> - **`local` (`unframed-local/`)** copies `.cargo/optics-local.toml` to `.cargo/config.toml`, patching Optics crates to `../optics/crates/*` and setting `OPTICS_DYNAMIC=1`. `build.rs` relays `DEP_OPTICS_APP_RS_RPATHS` to embed local search paths so you do **not** need to export `LD_LIBRARY_PATH`. See [Local Worktree](local-worktree.md).
 
 ---
 
@@ -177,7 +177,7 @@ When modifying rendering, viewport math, input handling, OSD layout, or animatio
   ```bash
   OPTICS_SOURCE_DIR="$PWD/../optics" OPTICS_BUILD_DIR="$PWD/../optics/build" cargo check --locked
   ```
-- In `../unframed-dev`, verify `.cargo/config.toml` exists (copied from `.cargo/optics-local.toml`) and `meson compile -C ../optics/build` has been run. See [Dev Worktree](dev-worktree.md).
+- In `../unframed-local`, verify `.cargo/config.toml` exists (copied from `.cargo/optics-local.toml`) and `meson compile -C ../optics/build` has been run. See [Local Worktree](local-worktree.md).
 
 ### Vulkan Initialization Errors
 - Verify a Vulkan 1.3 driver is installed (`vulkaninfo --summary`). On Linux with Mesa, install `mesa-vulkan-drivers` (Debian/Ubuntu) or `vulkan-radeon` / `vulkan-intel` (Arch).

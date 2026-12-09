@@ -43,6 +43,8 @@ pub fn render_svg(data: &[u8], target_size: Option<(u32, u32)>) -> Option<SvgIma
         _ => resvg::tiny_skia::Transform::default(),
     };
 
+    crate::image_loader::checked_rgba_len(width, height)?;
+
     let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)?;
     resvg::render(&tree, transform, &mut pixmap.as_mut());
 
@@ -59,8 +61,12 @@ mod tests {
 
     #[test]
     fn test_is_svg() {
-        assert!(is_svg(b"<?xml version=\"1.0\"?><svg viewBox=\"0 0 10 10\"></svg>"));
-        assert!(is_svg(b"  \n<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"));
+        assert!(is_svg(
+            b"<?xml version=\"1.0\"?><svg viewBox=\"0 0 10 10\"></svg>"
+        ));
+        assert!(is_svg(
+            b"  \n<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"
+        ));
         assert!(!is_svg(b"\x89PNG\r\n\x1a\n\x00\x00\x00"));
     }
 
@@ -86,5 +92,12 @@ mod tests {
         assert_eq!(img.width, 100);
         assert_eq!(img.height, 100);
         assert_eq!(img.rgba.len(), 100 * 100 * 4);
+    }
+
+    #[test]
+    fn test_render_svg_rejects_oversized_dimensions() {
+        let svg =
+            br##"<svg xmlns="http://www.w3.org/2000/svg" width="100000" height="100000"></svg>"##;
+        assert!(render_svg(svg, None).is_none());
     }
 }

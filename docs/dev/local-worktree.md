@@ -1,16 +1,16 @@
-# Dev Worktree (Local Optics Development)
+# Local Worktree (Optics Development)
 
 Unframed is developed in two Git worktrees of the same repository: a primary
-worktree on `main` that is always canonical, and a linked worktree on `dev`
-(`../unframed-dev`) that is free to build against unpublished sibling-repository
+worktree on `main` that is always canonical, and a linked worktree on `local`
+(`../unframed-local`) that is free to build against unpublished sibling-repository
 state in `../optics`.
 
-Contributors who change only Unframed do not need a dev worktree; they can build
+Contributors who change only Unframed do not need a local worktree; they can build
 directly from `main` following the [Build & Run Guide](build-and-run.md).
 
 ---
 
-## Why a Dev Worktree
+## Why a Local Worktree
 
 When an Unframed feature requires a matching change in **Optics** (`../optics`),
 working directly on `main` creates four conflicts:
@@ -37,10 +37,10 @@ the working tree, `.cargo/config.toml`, `Cargo.lock`, and `target/`.
 
 ## Architecture & Invariants
 
-| Concern | Primary worktree (`main`) | Development worktree (`dev`) |
+| Concern | Primary worktree (`main`) | Development worktree (`local`) |
 | :--- | :--- | :--- |
-| **Directory** | `../unframed/` | `../unframed-dev/` |
-| **Branch** | `main` | `dev` |
+| **Directory** | `../unframed/` | `../unframed-local/` |
+| **Branch** | `main` | `local` |
 | **`Cargo.toml`** | Identical across both branches (`git` tag + `features = ["static"]`) | Same |
 | **Rust bindings** | Tagged `ming2k/optics` Git source | Sibling `../optics/crates/*` via `[patch]` |
 | **`Cargo.lock`** | Canonical, tagged, committed | Worktree-local, never committed |
@@ -50,8 +50,8 @@ the working tree, `.cargo/config.toml`, `Cargo.lock`, and `target/`.
 
 ### Core Invariants
 
-1. **Identical Manifests, Worktree-Local Overrides**: `main` and `dev` never
-   diverge on `Cargo.toml` link settings. Only `unframed-dev`'s untracked
+1. **Identical Manifests, Worktree-Local Overrides**: `main` and `local` never
+   diverge on `Cargo.toml` link settings. Only `unframed-local`'s untracked
    `.cargo/config.toml` overrides the mode with `[patch]` and `OPTICS_DYNAMIC = "1"`.
 2. **Optics Upstream First**: `main` must depend solely on an immutable,
    publicly tagged Optics release — never on local or uncommitted Optics state.
@@ -71,17 +71,17 @@ Place the repositories under a common parent directory:
 ```text
 projects/
 ├── unframed/       # Primary worktree on main (canonical, static Optics)
-├── unframed-dev/   # Linked worktree on dev (local patch, dynamic Optics)
+├── unframed-local/   # Linked worktree on local (local patch, dynamic Optics)
 └── optics/         # Sibling Optics checkout
 ```
 
 1. **Create the linked worktree** from `projects/unframed/`:
    ```bash
-   git worktree add -b dev ../unframed-dev main
+   git worktree add -b local ../unframed-local main
    ```
-2. **Enable local Optics mode and hooks** inside `projects/unframed-dev/`:
+2. **Enable local Optics mode and hooks** inside `projects/unframed-local/`:
    ```bash
-   cd ../unframed-dev
+   cd ../unframed-local
    cp .cargo/optics-local.toml .cargo/config.toml
    git config core.hooksPath .githooks
    ```
@@ -99,9 +99,9 @@ projects/
 
 ---
 
-## Daily Development (`unframed-dev`)
+## Daily Development (`unframed-local`)
 
-Run day-to-day commands inside `projects/unframed-dev/`:
+Run day-to-day commands inside `projects/unframed-local/`:
 
 ```bash
 # Recompile Optics after C or shader edits (zero Rust relink when headers are unchanged):
@@ -117,11 +117,11 @@ cargo run -- -d samples
 cargo update -p optics-app -p optics-app-sys -p optics-window -p optics-window-sys \
   -p optics-ui -p optics-ui-sys -p optics-gfx -p optics-gfx-sys -p optics-build
 
-# Verify the production static closure inside dev on demand:
+# Verify the production static closure inside local on demand:
 OPTICS_DYNAMIC=0 cargo build
 ```
 
-Leave the locally patched `Cargo.lock` unstaged when committing on `dev`. Never
+Leave the locally patched `Cargo.lock` unstaged when committing on `local`. Never
 bypass the hook with `--no-verify` — [`.githooks/pre-commit`](../../.githooks/pre-commit)
 is strictly read-only and refuses commits that stage `Cargo.lock` or
 `.cargo/config.toml`.
@@ -130,9 +130,9 @@ is strictly read-only and refuses commits that stage `Cargo.lock` or
 
 ## Feature-Level Atomic Promotion to `main`
 
-`dev` holds fine-grained WIP commits built against local Optics; `main` holds
+`local` holds fine-grained WIP commits built against local Optics; `main` holds
 curated, individually buildable atomic commits. Never fast-forward `main` onto
-`dev`.
+`local`.
 
 ### 1. Publish the Optics Tag First (if Optics changed)
 
@@ -154,8 +154,8 @@ In `projects/unframed/` (primary worktree, no `.cargo/config.toml`):
 cd ../unframed
 git pull --ff-only
 
-# Squash dev changes into the staging area (do not commit yet):
-git merge --squash dev
+# Squash local changes into the staging area (do not commit yet):
+git merge --squash local
 
 # If Optics was bumped, update the tag in Cargo.toml, then regenerate canonical Cargo.lock:
 OPTICS_SOURCE_DIR="$PWD/../optics" OPTICS_BUILD_DIR="$PWD/../optics/build" cargo check
@@ -182,13 +182,13 @@ release binaries with `OPTICS_STATIC=1` and `--locked`, and runs `readelf`
 checks to reject any shared Optics dependency or non-system `RPATH` before
 installing.
 
-### 3. Reset `dev` onto `main`
+### 3. Reset `local` onto `main`
 
-Because `dev`'s changes now live inside the squash commit on `main`, reset
-rather than rebase (`unframed-dev/.cargo/config.toml` stays untouched):
+Because `local`'s changes now live inside the squash commit on `main`, reset
+rather than rebase (`unframed-local/.cargo/config.toml` stays untouched):
 
 ```bash
-cd ../unframed-dev
+cd ../unframed-local
 git reset --hard main
 cargo check   # regenerates the local patched Cargo.lock
 ```
@@ -209,7 +209,7 @@ git tag -a vX.Y.Z -m "vX.Y.Z"
 git push origin main --follow-tags
 ```
 
-Then resynchronize `unframed-dev` with `git reset --hard main && cargo check`.
+Then resynchronize `unframed-local` with `git reset --hard main && cargo check`.
 
 ---
 
@@ -220,16 +220,16 @@ switches behavior based on whether `.cargo/config.toml` contains
 `[patch."https://github.com/ming2k/optics"]`:
 
 - **Always**: refuses a staged `.cargo/config.toml`.
-- **Local Optics mode (`unframed-dev/`)**: refuses staged `Cargo.lock` changes
+- **Local Optics mode (`unframed-local/`)**: refuses staged `Cargo.lock` changes
   and release-shaped version bumps in `Cargo.toml`.
 - **Canonical mode (`unframed/`)**: validates `cargo metadata --locked` whenever
   `Cargo.toml` or `Cargo.lock` is staged.
 
-### Rebasing Unpromoted `dev` Work When `main` Advances
+### Rebasing Unpromoted `local` Work When `main` Advances
 
 ```bash
 cd ../unframed && git pull --ff-only
-cd ../unframed-dev
+cd ../unframed-local
 git restore Cargo.lock
 git rebase main
 cargo check

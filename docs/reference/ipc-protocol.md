@@ -8,11 +8,13 @@ This document outlines the inter-process communication (IPC) protocol supported 
 
 Unframed establishes a stream-oriented UNIX domain socket (`AF_UNIX`, `SOCK_STREAM`) bound at startup.
 
-### Socket Location Precedence
+### Socket Location Precedence & Security
 
 Sockets are resolved and created in the following order:
-1. `$XDG_RUNTIME_DIR/ufm-$PID.sock`
-2. Fallback: `/tmp/ufm-$PID.sock`
+1. `$XDG_RUNTIME_DIR/ufm-$PID.sock` (and `unframed-$PID.sock`)
+2. Fallback: `/tmp/ufm-$UID/ufm-$PID.sock` (and `unframed-$PID.sock`), inside a verified non-symlink `0700` per-UID directory owned by the process UID
+
+All bound sockets are restricted to owner-only permissions (`0600`), symlinks at the target path are refused, single command lines are capped at 16 KiB, client reads time out after 5 seconds, and concurrent client handler threads are bounded to 16.
 
 ---
 
@@ -21,7 +23,7 @@ Sockets are resolved and created in the following order:
 - **Encoding**: UTF-8 plain text.
 - **Framing**: Line-delimited (`\n`).
 - **Direction**: Unidirectional command ingestion. Clients write a command line and may close immediately.
-- **Thread Safety**: Sockets are serviced by worker threads. Each received command posts an event directly to the Wayland main loop via `optics_window::post_to_main_thread` and requests an immediate animation frame.
+- **Thread Safety**: Sockets are serviced by worker threads. Each received command posts an event directly to the Wayland main loop via `optics_app::window::post_to_main_thread` and requests an immediate animation frame.
 
 ```text
 ┌──────────────────────┐                     ┌───────────────────────────┐

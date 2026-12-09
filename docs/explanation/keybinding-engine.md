@@ -51,7 +51,7 @@ Key definitions in configuration files and commands are tokenized into a normali
   ```
 
 ### 2.2 Platform Translation
-The input pipeline receives raw key codes and bitmask modifiers from `optics_ui::key` and `optics_ui::mods`. The helper function `key_to_string` normalizes these into the canonical bracketed tokens, guaranteeing that configuration keys match physical keystrokes regardless of underlying Wayland scancode shifts.
+The input pipeline receives raw key codes and bitmask modifiers from `optics_app::ui::key` and `optics_app::ui::mods`. The helper function `key_to_string` normalizes these into the canonical bracketed tokens, guaranteeing that configuration keys match physical keystrokes regardless of underlying Wayland scancode shifts.
 
 ---
 

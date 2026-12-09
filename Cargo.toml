@@ -7,20 +7,14 @@ default-run = "ufm"
 [dependencies]
 # Canonical and production builds statically link the Optics archives by default
 # via the `static` Cargo feature so shipped binaries carry no runtime dependency
-# on a pre-1.0 Optics SONAME. A linked development worktree (`../unframed-dev`)
+# on a pre-1.0 Optics SONAME. A linked development worktree (`../unframed-local`)
 # copies `.cargo/optics-local.toml` to `.cargo/config.toml`, which patches these
 # sources to `../optics/crates/*` and sets `OPTICS_DYNAMIC=1` for fast
 # shared-library iteration; downstream packagers that prefer shared system
 # libraries can set `OPTICS_DYNAMIC=1` in the build environment.
-optics-app = { git = "https://github.com/ming2k/optics", tag = "v0.0.95", features = ["static"] }
-optics-gfx = { git = "https://github.com/ming2k/optics", tag = "v0.0.95", features = ["static"] }
-optics-ui = { git = "https://github.com/ming2k/optics", tag = "v0.0.95", features = ["static"] }
-optics-window = { git = "https://github.com/ming2k/optics", tag = "v0.0.95", features = ["static"] }
+optics-app = { git = "https://github.com/ming2k/optics", tag = "v0.0.104", features = ["static"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "tga", "pnm", "qoi", "ico", "hdr", "ff"] }
 resvg = "0.45"
-
-[build-dependencies]
-optics-build = { git = "https://github.com/ming2k/optics", tag = "v0.0.95" }
 
 [lib]
 name = "unframed"
@@ -41,3 +35,8 @@ path = "src/bin/ufm_msg.rs"
 [[bin]]
 name = "unframed-msg"
 path = "src/bin/unframed_msg.rs"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

@@ -24,7 +24,7 @@ use app::App;
 use config::{find_config_file, parse_hex_color, BackgroundMode, Config, TransparencyGrid};
 use viewport::{ScalingMode, UpscalingMethod};
 
-pub const VERSION: &str = "0.0.2";
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub fn print_help() {
     println!(
@@ -57,30 +57,13 @@ Options:
 
 Supported Formats:
   PNG, JPEG, GIF (animated), WebP (animated), BMP, TIFF, SVG (vector),
-  PPM / PGM / PBM / PAM (ASCII and binary), QOI, Farbfeld, TGA, ICO, HDR, EXR.
+  PPM / PGM / PBM / PAM (ASCII and binary), QOI, Farbfeld, TGA, ICO, HDR.
 "#
     );
 }
 
 pub fn run() {
     let args: Vec<String> = env::args().collect();
-
-    // Check help / version first
-    for arg in &args[1..] {
-        if arg == "-h" || arg == "--help" {
-            print_help();
-            return;
-        } else if arg == "-v" || arg == "--version" {
-            println!("ufm (unframed) version {VERSION}");
-            return;
-        }
-    }
-
-    // Check Wayland-only requirement
-    if env::var("WAYLAND_DISPLAY").is_err() && env::var("WAYLAND_SOCKET").is_err() {
-        eprintln!("ufm: Wayland connection required (WAYLAND_DISPLAY is not set). X11 is not supported.");
-        std::process::exit(1);
-    }
 
     let mut config = Config::default();
 
@@ -94,87 +77,147 @@ pub fn run() {
     let mut on_image_change_commands = Vec::new();
     let mut app_id = "ai.opencode.unframed".to_string();
     let mut start_at_index_or_path: Option<String> = None;
-    let mut _verbose = false;
+    let mut verbose = false;
+    let mut end_of_opts = false;
+
+    let next_arg = |args: &[String], i: &mut usize, flag: &str| -> String {
+        if *i + 1 >= args.len() {
+            eprintln!("ufm: option '{flag}' requires an argument");
+            std::process::exit(1);
+        }
+        *i += 1;
+        args[*i].clone()
+    };
 
     let mut i = 1;
     while i < args.len() {
-        let arg = &args[i];
-        if arg == "-h" || arg == "--help" {
-            print_help();
-            return;
-        } else if arg == "-v" || arg == "--version" {
-            println!("ufm (unframed) version {VERSION}");
-            return;
-        } else if arg == "-b" && i + 1 < args.len() {
+        let arg = args[i].as_str();
+        if end_of_opts {
+            paths.push(args[i].clone());
             i += 1;
-            let val = &args[i];
-            if val.eq_ignore_ascii_case("checks") {
-                config.background = BackgroundMode::Checks;
-            } else if let Some(c) = parse_hex_color(val, 255) {
-                config.background = BackgroundMode::Solid(c);
+            continue;
+        }
+        match arg {
+            "--" => end_of_opts = true,
+            "-h" | "--help" => {
+                print_help();
+                return;
             }
-        } else if (arg == "-B" || arg == "--transparency") && i + 1 < args.len() {
-            i += 1;
-            let val = &args[i];
-            if let Some(mode) = TransparencyGrid::parse(val) {
-                config.transparency_grid = mode;
+            "-v" | "--version" => {
+                println!("ufm (unframed) version {VERSION}");
+                return;
             }
-        } else if arg == "-c" && i + 1 < args.len() {
-            i += 1;
-            startup_commands.push(args[i].clone());
-        } else if arg == "-C" && i + 1 < args.len() {
-            i += 1;
-            on_image_change_commands.push(args[i].clone());
-        } else if arg == "-d" {
-            config.overlay_enabled = true;
-        } else if arg == "-f" {
-            config.fullscreen = true;
-        } else if arg == "-i" && i + 1 < args.len() {
-            i += 1;
-            app_id = args[i].clone();
-        } else if arg == "-l" {
-            config.list_files_at_exit = true;
-        } else if arg == "-n" && i + 1 < args.len() {
-            i += 1;
-            start_at_index_or_path = Some(args[i].clone());
-        } else if arg == "-r" {
-            config.recursive_load = true;
-        } else if arg == "-s" && i + 1 < args.len() {
-            i += 1;
-            if let Some(mode) = ScalingMode::parse(&args[i]) {
-                config.scaling_mode = mode;
+            "-b" => {
+                let val = next_arg(&args, &mut i, "-b");
+                if val.eq_ignore_ascii_case("checks") {
+                    config.background = BackgroundMode::Checks;
+                } else if let Some(c) = parse_hex_color(&val, 255) {
+                    config.background = BackgroundMode::Solid(c);
+                } else {
+                    eprintln!(
+                        "ufm: invalid background color '{val}' (expected 6-digit hex or 'checks')"
+                    );
+                    std::process::exit(1);
+                }
             }
-        } else if arg == "-t" && i + 1 < args.len() {
-            i += 1;
-            if let Ok(d) = args[i].parse::<f64>() {
-                config.slideshow_duration = d;
+            "-B" | "--transparency" => {
+                let val = next_arg(&args, &mut i, arg);
+                if let Some(mode) = TransparencyGrid::parse(&val) {
+                    config.transparency_grid = mode;
+                } else {
+                    eprintln!("ufm: invalid transparency mode '{val}'");
+                    std::process::exit(1);
+                }
             }
-        } else if arg == "-u" && i + 1 < args.len() {
-            i += 1;
-            if let Some(m) = UpscalingMethod::parse(&args[i]) {
-                config.upscaling_method = m;
+            "-c" => startup_commands.push(next_arg(&args, &mut i, "-c")),
+            "-C" => on_image_change_commands.push(next_arg(&args, &mut i, "-C")),
+            "-d" => config.overlay_enabled = true,
+            "-f" => config.fullscreen = true,
+            "-i" => app_id = next_arg(&args, &mut i, "-i"),
+            "-l" => config.list_files_at_exit = true,
+            "-n" => start_at_index_or_path = Some(next_arg(&args, &mut i, "-n")),
+            "-r" => config.recursive_load = true,
+            "-s" => {
+                let val = next_arg(&args, &mut i, "-s");
+                if let Some(mode) = ScalingMode::parse(&val) {
+                    config.scaling_mode = mode;
+                } else {
+                    eprintln!(
+                        "ufm: invalid scaling mode '{val}' (expected none, shrink, full, or crop)"
+                    );
+                    std::process::exit(1);
+                }
             }
-        } else if arg == "-w" && i + 1 < args.len() {
-            i += 1;
-            config.title_text = args[i].clone();
-        } else if arg == "-x" {
-            config.loop_input = false;
-        } else if arg == "-V" {
-            _verbose = true;
-        } else if arg == "-W" && i + 1 < args.len() {
-            i += 1;
-            if let Ok(w) = args[i].parse::<i32>() {
-                config.width = w;
+            "-t" => {
+                let val = next_arg(&args, &mut i, "-t");
+                match val.parse::<f64>() {
+                    Ok(d) if d.is_finite() && d >= 0.0 => config.slideshow_duration = d,
+                    _ => {
+                        eprintln!("ufm: invalid slideshow duration '{val}' (expected non-negative number)");
+                        std::process::exit(1);
+                    }
+                }
             }
-        } else if arg == "-H" && i + 1 < args.len() {
-            i += 1;
-            if let Ok(h) = args[i].parse::<i32>() {
-                config.height = h;
+            "-u" => {
+                let val = next_arg(&args, &mut i, "-u");
+                if let Some(m) = UpscalingMethod::parse(&val) {
+                    config.upscaling_method = m;
+                } else {
+                    eprintln!("ufm: invalid upscaling method '{val}' (expected linear or nearest_neighbour)");
+                    std::process::exit(1);
+                }
             }
-        } else if !arg.starts_with('-') || arg == "-" {
-            paths.push(arg.clone());
+            "-w" => config.title_text = next_arg(&args, &mut i, "-w"),
+            "-x" => config.loop_input = false,
+            "-V" => verbose = true,
+            "-W" => {
+                let val = next_arg(&args, &mut i, "-W");
+                match val.parse::<i32>() {
+                    Ok(w) if w > 0 => config.width = w,
+                    _ => {
+                        eprintln!("ufm: invalid window width '{val}' (expected positive integer)");
+                        std::process::exit(1);
+                    }
+                }
+            }
+            "-H" => {
+                let val = next_arg(&args, &mut i, "-H");
+                match val.parse::<i32>() {
+                    Ok(h) if h > 0 => config.height = h,
+                    _ => {
+                        eprintln!("ufm: invalid window height '{val}' (expected positive integer)");
+                        std::process::exit(1);
+                    }
+                }
+            }
+            "-" => paths.push("-".to_string()),
+            other if other.starts_with('-') => {
+                eprintln!(
+                    "ufm: unknown option '{other}' (use -- to pass filenames starting with '-')"
+                );
+                std::process::exit(1);
+            }
+            _ => paths.push(args[i].clone()),
         }
         i += 1;
+    }
+
+    if verbose {
+        eprintln!(
+            "ufm {VERSION}: {} input path(s), window {}x{}, scaling={}",
+            paths.len(),
+            config.width,
+            config.height,
+            config.scaling_mode.as_str()
+        );
+    }
+
+    // Check Wayland-only requirement (after CLI parsing so --help / --version work headless)
+    if env::var("WAYLAND_DISPLAY").is_err() && env::var("WAYLAND_SOCKET").is_err() {
+        eprintln!(
+            "ufm: Wayland connection required (WAYLAND_DISPLAY is not set). X11 is not supported."
+        );
+        std::process::exit(1);
     }
 
     // Handle stdin
@@ -220,11 +263,16 @@ pub fn run() {
     let initial_title = app.borrow().format_overlay_text(&config.title_text);
 
     // Initial window configuration
-    let app_cfg = optics_app::Config::new(&initial_title)
-        .expect("Valid window title")
-        .app_id(&app_id)
-        .expect("Valid app ID")
-        .size(config.width, config.height);
+    let app_cfg = match optics_app::Config::new(&initial_title).and_then(|cfg| cfg.app_id(&app_id))
+    {
+        Ok(cfg) => cfg
+            .size(config.width, config.height)
+            .devtools(optics_app::DevtoolsMode::Env),
+        Err(e) => {
+            eprintln!("ufm: invalid window configuration: {e}");
+            std::process::exit(1);
+        }
+    };
 
     let app_start = Rc::clone(&app);
     let app_stop = Rc::clone(&app);

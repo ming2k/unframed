@@ -2,5 +2,5 @@
 **/*.rs.bk
 *.sock
 
-# Machine-local Cargo overrides (e.g. copied from .cargo/optics-local.toml in ../unframed-dev)
+# Machine-local Cargo overrides (e.g. copied from .cargo/optics-local.toml in ../unframed-local)
 .cargo/config.toml

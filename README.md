@@ -14,7 +14,7 @@ An ultra-fast, modern, Wayland-native image viewer written in Rust and powered b
 - **Comprehensive Format Support**:
   - **SVG**: Crisp vector rendering via `resvg` / `usvg` with arbitrary scaling.
   - **Netpbm Family**: Full Netpbm support including P1/P4 (PBM), P2/P5 (PGM), P3/P6 (PPM), and P7 (PAM).
-  - **Standard Raster**: PNG, JPEG, WebP, TIFF, BMP, QOI, Farbfeld, TGA, ICO, HDR, EXR.
+  - **Standard Raster**: PNG, JPEG, WebP, TIFF, BMP, QOI, Farbfeld, TGA, ICO, HDR.
   - **Animations**: Multi-frame animated GIF and animated WebP playback with frame delays and pause/play controls.
   - **Transparency & Alpha Presentation**: Isolated Photoshop-style white/gray checkerboard, dark checkerboard, solid white, and solid black backings; press `b` to cycle modes with zero playback flicker.
 - **Flexible Viewport & Navigation**:
@@ -56,7 +56,7 @@ Binaries will be placed in `target/release/`:
 - **`ufm`**: Primary image viewer binary (aliased as `unframed`)
 - **`ufm-msg`**: IPC client utility (aliased as `unframed-msg`)
 
-For detailed build options, per-feature `cargo run` verification commands, IPC testing, and troubleshooting, see the [Build & Run Guide](docs/dev/build-and-run.md). For co-developing Unframed alongside unpublished local Optics changes, see the [Dev Worktree Guide](docs/dev/dev-worktree.md).
+For detailed build options, per-feature `cargo run` verification commands, IPC testing, and troubleshooting, see the [Build & Run Guide](docs/dev/build-and-run.md). For co-developing Unframed alongside unpublished local Optics changes, see the [Local Worktree Guide](docs/dev/local-worktree.md).
 
 ---
 
@@ -105,6 +105,7 @@ ufm -t 5 ~/Wallpapers
 | `Shift+S` | Toggle upscaling (`linear` ↔ `nearest_neighbour`) |
 | `f` | Toggle fullscreen |
 | `d` | Toggle OSD overlay display |
+| `b` | Cycle image transparency grid (`checks-light` → `checks-dark` → `solid-white` → `solid-black` → `off`) |
 | `.` / `period` | Step to next animation frame |
 | `Space` | Toggle animation playback (pause / play) |
 | `t` | Increase slideshow timer by 1s (starts if inactive) |
@@ -179,7 +180,7 @@ Refer to the in-depth documentation following the Diátaxis model:
 - [Development & Subsystems Topology](docs/dev/subsystems.md)
 - [Development & Testing Strategy](docs/dev/testing.md)
 - [Build & Run Guide](docs/dev/build-and-run.md)
-- [Dev Worktree (Local Optics Development)](docs/dev/dev-worktree.md)
+- [Local Worktree (Optics Development)](docs/dev/local-worktree.md)
 
 ---
 
