@@ -795,7 +795,7 @@ dependencies = [
 
 [[package]]
 name = "unframed"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "image",
  "optics-app",
