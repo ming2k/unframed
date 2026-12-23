@@ -12,7 +12,7 @@ default-run = "ufm"
 # sources to `../optics/crates/*` and sets `OPTICS_DYNAMIC=1` for fast
 # shared-library iteration; downstream packagers that prefer shared system
 # libraries can set `OPTICS_DYNAMIC=1` in the build environment.
-optics-app = { git = "https://github.com/ming2k/optics", tag = "v0.0.104", features = ["static"] }
+optics-app = { git = "https://github.com/ming2k/optics", tag = "v0.0.120", features = ["static"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "tga", "pnm", "qoi", "ico", "hdr", "ff"] }
 resvg = "0.45"
 

@@ -1,10 +1,12 @@
 //! Navigator manages the playlist of image paths, directory traversal, and navigation.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 pub struct Navigator {
     paths: Vec<String>,
+    known_paths: HashSet<String>,
     current_index: usize,
     pub loop_input: bool,
 }
@@ -19,6 +21,7 @@ impl Navigator {
     pub fn new() -> Self {
         Self {
             paths: Vec::new(),
+            known_paths: HashSet::new(),
             current_index: 0,
             loop_input: true,
         }
@@ -60,16 +63,16 @@ impl Navigator {
             scan_dir(path, recursive, &mut found);
             found.sort();
             for f in found {
-                let s = f.to_string_lossy().to_string();
-                if !self.paths.contains(&s) {
-                    self.paths.push(s);
-                }
+                self.add_unique(f.to_string_lossy().into_owned());
             }
         } else {
-            let s = path_str.to_string();
-            if !self.paths.contains(&s) {
-                self.paths.push(s);
-            }
+            self.add_unique(path_str.to_owned());
+        }
+    }
+
+    fn add_unique(&mut self, path: String) {
+        if self.known_paths.insert(path.clone()) {
+            self.paths.push(path);
         }
     }
 
@@ -115,7 +118,10 @@ impl Navigator {
             return None;
         }
 
-        self.paths.remove(index);
+        self.known_paths.remove(&self.paths.remove(index));
+        if index < self.current_index {
+            self.current_index -= 1;
+        }
         if self.paths.is_empty() {
             self.current_index = 0;
             None
@@ -133,14 +139,8 @@ impl Navigator {
 
     pub fn remove_all(&mut self) {
         self.paths.clear();
+        self.known_paths.clear();
         self.current_index = 0;
-    }
-
-    #[allow(dead_code)]
-    pub fn remove_path(&mut self, path: &str) {
-        if let Some(pos) = self.paths.iter().position(|p| p == path) {
-            self.remove_at(pos);
-        }
     }
 
     pub fn find_path(&self, path: &str) -> Option<usize> {
@@ -212,7 +212,9 @@ mod tests {
     #[test]
     fn test_navigator_rel_navigation() {
         let mut nav = Navigator::new();
-        nav.paths = vec!["a.png".into(), "b.jpg".into(), "c.svg".into()];
+        for path in ["a.png", "b.jpg", "c.svg"] {
+            nav.add(path, false);
+        }
         assert_eq!(nav.selection(), Some("a.png"));
         assert_eq!(nav.select_rel(1), Some("b.jpg"));
         assert_eq!(nav.select_rel(1), Some("c.svg"));
@@ -224,7 +226,9 @@ mod tests {
     fn test_navigator_no_loop() {
         let mut nav = Navigator::new();
         nav.loop_input = false;
-        nav.paths = vec!["a.png".into(), "b.jpg".into()];
+        for path in ["a.png", "b.jpg"] {
+            nav.add(path, false);
+        }
         assert_eq!(nav.select_rel(1), Some("b.jpg"));
         assert_eq!(nav.select_rel(1), Some("b.jpg")); // clamped
         assert_eq!(nav.select_rel(-1), Some("a.png"));
@@ -234,7 +238,9 @@ mod tests {
     #[test]
     fn test_navigator_abs_navigation() {
         let mut nav = Navigator::new();
-        nav.paths = vec!["1.png".into(), "2.png".into(), "3.png".into()];
+        for path in ["1.png", "2.png", "3.png"] {
+            nav.add(path, false);
+        }
         assert_eq!(nav.select_abs(1), Some("1.png"));
         assert_eq!(nav.select_abs(3), Some("3.png"));
         assert_eq!(nav.select_abs(-1), Some("3.png")); // last
@@ -242,9 +248,26 @@ mod tests {
     }
 
     #[test]
+    fn dedup_survives_removal_and_clear() {
+        let mut nav = Navigator::new();
+        for path in ["a.png", "b.png", "c.png", "b.png"] {
+            nav.add(path, false);
+        }
+        nav.select_abs(2);
+        assert_eq!(nav.remove_at(0), Some("b.png"));
+        nav.add("a.png", false);
+        assert_eq!(nav.all_paths(), ["b.png", "c.png", "a.png"]);
+        nav.remove_all();
+        nav.add("b.png", false);
+        assert_eq!(nav.selection(), Some("b.png"));
+    }
+
+    #[test]
     fn test_navigator_remove() {
         let mut nav = Navigator::new();
-        nav.paths = vec!["a.png".into(), "b.png".into()];
+        for path in ["a.png", "b.png"] {
+            nav.add(path, false);
+        }
         nav.current_index = 1;
         assert_eq!(nav.remove_current(), Some("a.png"));
         assert_eq!(nav.len(), 1);

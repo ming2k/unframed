@@ -39,11 +39,11 @@ We require a unified, coherent graphics substrate tailored for modern high-perfo
 
 ## Architectural Decisions
 
-We adopt the **Optics** graphics stack (`iris` + `flux` + `lens`) as Unframed's sole windowing and rendering foundation:
+We adopt the **Optics** graphics stack (`optics-app`, re-exporting `optics-window`, `optics-gfx`, and `optics-ui`) as Unframed's sole windowing and rendering foundation:
 
-1. **`iris` Substrate**: Serves as the native Wayland window shell, managing `xdg-shell` interactions, display-driven frame pacing (via `wl_surface.frame`), and input event delivery.
-2. **`flux` Substrate**: Provides the Vulkan 2D canvas foundation. Manages texture images (`flux::Image`), linear and nearest-neighbour hardware samplers, and dynamic rendering pipelines.
-3. **`lens` Substrate**: Handles immediate-mode UI rendering. Directly renders the OSD overlay HUD, status information, and interactive command console bar using crisp antialiased vector fonts.
+1. **`optics-window` / `optics-app` Substrate**: Serves as the native Wayland window shell, managing `xdg-shell` interactions, display-driven frame pacing (`record_mark_static` / `schedule_wake_ms`), deterministic `on_start`/`on_stop` lifecycle, and input event delivery.
+2. **`optics-gfx` Substrate**: Provides the Vulkan 1.3 2D canvas and immutable display-list (`Encoder` → `DisplayList`) foundation. Manages texture images (`optics_app::gfx::Image`), linear and nearest-neighbour hardware samplers, and dynamic rendering pipelines.
+3. **`optics-ui` Substrate**: Handles immediate-mode UI rendering. Directly renders the OSD overlay HUD, status information, and interactive command console bar using crisp antialiased vector fonts.
 
 ---
 

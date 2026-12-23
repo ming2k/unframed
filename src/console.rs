@@ -7,6 +7,7 @@ pub struct Console {
     pub history: Vec<String>,
     pub history_index: Option<usize>,
     pub completions: Vec<String>,
+    draft: String,
     completion_index: usize,
     last_tab_prefix: Option<String>,
 }
@@ -53,6 +54,7 @@ impl Console {
             history: Vec::new(),
             history_index: None,
             completions,
+            draft: String::new(),
             completion_index: 0,
             last_tab_prefix: None,
         }
@@ -68,17 +70,22 @@ impl Console {
 
     pub fn deactivate(&mut self) {
         self.active = false;
+        self.draft.clear();
         self.buffer.clear();
         self.cursor = 0;
         self.history_index = None;
         self.last_tab_prefix = None;
     }
 
-    #[allow(dead_code)]
     pub fn insert_text(&mut self, text: &str) {
-        for c in text.chars() {
-            self.insert_char(c);
+        if text.chars().any(char::is_control) {
+            let clean: String = text.chars().filter(|c| !c.is_control()).collect();
+            self.insert_text(&clean);
+            return;
         }
+        self.buffer.insert_str(self.cursor_byte_offset(), text);
+        self.cursor += text.chars().count();
+        self.last_tab_prefix = None;
     }
 
     pub fn insert_char(&mut self, c: char) {
@@ -149,10 +156,14 @@ impl Console {
         }
 
         let new_idx = match self.history_index {
-            None => self.history.len().saturating_sub(1),
+            None => {
+                self.draft = std::mem::take(&mut self.buffer);
+                self.history.len() - 1
+            }
             Some(idx) => idx.saturating_sub(1),
         };
 
+        self.last_tab_prefix = None;
         self.history_index = Some(new_idx);
         self.buffer = self.history[new_idx].clone();
         self.cursor = self.buffer.chars().count();
@@ -160,6 +171,7 @@ impl Console {
 
     pub fn history_next(&mut self) {
         if let Some(idx) = self.history_index {
+            self.last_tab_prefix = None;
             if idx + 1 < self.history.len() {
                 let new_idx = idx + 1;
                 self.history_index = Some(new_idx);
@@ -167,8 +179,8 @@ impl Console {
                 self.cursor = self.buffer.chars().count();
             } else {
                 self.history_index = None;
-                self.buffer.clear();
-                self.cursor = 0;
+                self.buffer = std::mem::take(&mut self.draft);
+                self.move_end();
             }
         }
     }
@@ -241,8 +253,16 @@ mod tests {
         assert!(!c.active);
 
         c.activate();
+        c.insert_text("open 图片.png");
         c.history_prev();
         assert_eq!(c.buffer, "next");
+        c.history_next();
+        assert_eq!(c.buffer, "open 图片.png");
+        assert_eq!(c.cursor_byte_offset(), c.buffer.len());
+        c.move_home();
+        c.insert_text("测\n试");
+        assert_eq!(c.cursor_byte_offset(), 6);
+        assert_eq!(c.buffer, "测试open 图片.png");
     }
 
     #[test]

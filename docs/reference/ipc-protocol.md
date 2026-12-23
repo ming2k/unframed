@@ -23,7 +23,7 @@ All bound sockets are restricted to owner-only permissions (`0600`), symlinks at
 - **Encoding**: UTF-8 plain text.
 - **Framing**: Line-delimited (`\n`).
 - **Direction**: Unidirectional command ingestion. Clients write a command line and may close immediately.
-- **Thread Safety**: Sockets are serviced by worker threads. Each received command posts an event directly to the Wayland main loop via `optics_app::window::post_to_main_thread` and requests an immediate animation frame.
+- **Thread Safety**: Sockets are serviced by worker threads. Each received command enqueues onto the app's `mpsc` channel and wakes the Wayland main loop via `optics_app::Application::post(optics_app::Application::request_frame)`.
 
 ```text
 ┌──────────────────────┐                     ┌───────────────────────────┐
@@ -37,11 +37,11 @@ All bound sockets are restricted to owner-only permissions (`0600`), symlinks at
            ├──────────────────────────────────────────────>│
            │                                               │ [Worker Thread]
            │  close()                                      │  parse line
-           ├──────────────────────────────────────────────>│  post_to_main_thread
+           ├──────────────────────────────────────────────>│  Application::post(request_frame)
            │                                               │
            ▼                                               ▼ [Main Loop]
                                                              execute_command("next 1")
-                                                             request_animation_frame()
+                                                             record & present
 ```
 
 ---
@@ -52,11 +52,12 @@ Commands executed via the `exec` command spawn `/bin/sh -c "<cmd>"` with the fol
 
 | Variable Name | Type | Description |
 | :--- | :--- | :--- |
-| `ufm_pid` | String (integer) | Process ID of the viewer. |
+| `ufm_pid` / `unframed_pid` | String (integer) | Process ID of the viewer. |
 | `ufm_current_file` | String | Path to the active image, or empty string if no image loaded. |
 | `ufm_format` | String | Detected format name (e.g., `PNG`, `SVG`, `PPM`, `GIF`). |
 | `ufm_scaling_mode` | String | Current mode: `none`, `shrink`, `full`, or `crop`. |
 | `ufm_upscaling_method`| String | Current method: `linear` or `nearest_neighbour`. |
+| `ufm_transparency` | String | Active transparency grid (`checks-light`, `checks-dark`, `solid-white`, `solid-black`, `off`). |
 | `ufm_loading` | String (`0` or `1`)| `0` if image is loaded, `1` if empty. |
 | `ufm_current_index` | String (integer) | 1-based index of current item in playlist (`0` if empty). |
 | `ufm_file_count` | String (integer) | Total count of items in playlist. |

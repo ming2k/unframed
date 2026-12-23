@@ -1,6 +1,7 @@
 //! Core application state, event dispatching, and rendering coordination.
 
 use std::collections::HashMap;
+use std::fmt::Write;
 use std::process::Command;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Instant;
@@ -9,11 +10,11 @@ use optics_app::gfx::{
     sys as gfx_sys, AddressMode, Device, Encoder, Error as GfxError, Filter, Format, Image,
     Sampler, SamplerDesc,
 };
-use optics_app::ui::{key, mods, Color, MouseButton};
+use optics_app::ui::{key, mods, CanvasDrag, Color, MouseButton, TextSpan};
 use optics_app::window::{self, dnd::DndAction};
-use optics_app::{Frame, Input, RecordHost, StartHost, StopHost};
+use optics_app::{Application, Frame, Input, RecordHost, StartHost, StopHost};
 
-use crate::binds::{key_to_string, BindAction, Binds};
+use crate::binds::{key_to_string, split_semicolon_commands, BindAction, Binds};
 use crate::commands::{default_aliases, split_words};
 use crate::config::{BackgroundMode, Config, TransparencyGrid};
 use crate::console::Console;
@@ -265,6 +266,27 @@ fn compute_local_viewport_aabb(
     (min_x, min_y, max_x, max_y)
 }
 
+// Keep the caret in view without changing the editable buffer or IME offsets.
+fn visible_suffix(text: &str, width: f32, measure: impl Fn(&str) -> f32) -> &str {
+    if measure(text) <= width {
+        return text;
+    }
+    let mut low = 0;
+    let mut high = text.len();
+    while low < high {
+        let mut mid = (low + high) / 2;
+        while !text.is_char_boundary(mid) {
+            mid -= 1;
+        }
+        if measure(&text[mid..]) <= width {
+            high = mid;
+        } else {
+            low = mid + text[mid..].chars().next().unwrap().len_utf8();
+        }
+    }
+    &text[low..]
+}
+
 pub struct App {
     pub config: Config,
     pub navigator: Navigator,
@@ -275,9 +297,9 @@ pub struct App {
 
     pub current_image: Option<LoadedImage>,
     pub gpu: Option<GpuResources>,
-    pub gpu_frame_idx: usize,
     pub gpu_needs_upload: bool,
     pub needs_redraw: bool,
+    last_window_title: String,
 
     pub ipc_rx: Receiver<String>,
     pub _ipc_server: Option<IpcServer>,
@@ -288,8 +310,7 @@ pub struct App {
     pub last_frame_time: Instant,
     pub last_file_poll: Instant,
 
-    pub last_cursor_pos: Option<(f64, f64)>,
-    pub mouse_dragging: bool,
+    pub canvas_drag: CanvasDrag,
     pub should_quit: bool,
     pub stdin_data: Option<Vec<u8>>,
     pub initial_command_run: bool,
@@ -346,9 +367,9 @@ impl App {
 
             current_image: None,
             gpu: None,
-            gpu_frame_idx: 0,
             gpu_needs_upload: false,
             needs_redraw: true,
+            last_window_title: String::new(),
 
             ipc_rx: rx,
             _ipc_server: ipc_server,
@@ -359,8 +380,7 @@ impl App {
             last_frame_time: Instant::now(),
             last_file_poll: Instant::now(),
 
-            last_cursor_pos: None,
-            mouse_dragging: false,
+            canvas_drag: CanvasDrag::default(),
             should_quit: false,
             stdin_data,
             initial_command_run: false,
@@ -373,52 +393,36 @@ impl App {
     }
 
     pub fn reload_current_image(&mut self) {
-        let path_opt = self.navigator.selection().map(|s| s.to_string());
-        if let Some(path) = path_opt {
-            if path == "-" {
-                if let Some(data) = &self.stdin_data {
-                    match load_image_from_bytes(data, Some("stdin")) {
-                        Ok(img) => {
-                            self.viewport.reset(img.width, img.height);
-                            self.current_image = Some(img);
-                            self.gpu_needs_upload = true;
-                            self.needs_redraw = true;
-                            self.run_on_image_change_commands();
-                        }
-                        Err(e) => eprintln!("Error loading stdin image: {e}"),
-                    }
-                }
+        while let Some(path) = self.navigator.selection() {
+            let result = if path == "-" {
+                self.stdin_data
+                    .as_deref()
+                    .ok_or_else(|| "Missing stdin data".to_string())
+                    .and_then(|bytes| load_image_from_bytes(bytes, Some("stdin")))
             } else {
-                match load_image_from_path(&path) {
-                    Ok(img) => {
-                        self.viewport.reset(img.width, img.height);
-                        self.current_image = Some(img);
-                        self.gpu_needs_upload = true;
-                        self.needs_redraw = true;
-                        self.run_on_image_change_commands();
-                    }
-                    Err(e) => {
-                        eprintln!("Error loading {path}: {e}");
-                        self.navigator.remove_current();
-                        if !self.navigator.is_empty() {
-                            self.reload_current_image();
-                        } else {
-                            self.current_image = None;
-                            if let Some(gpu) = &mut self.gpu {
-                                gpu.clear_image();
-                            }
-                            self.needs_redraw = true;
-                        }
-                    }
+                load_image_from_path(path)
+            };
+            match result {
+                Ok(img) => {
+                    self.viewport.reset(img.width, img.height);
+                    self.current_image = Some(img);
+                    self.gpu_needs_upload = true;
+                    self.needs_redraw = true;
+                    self.run_on_image_change_commands();
+                    return;
+                }
+                Err(e) => {
+                    eprintln!("Error loading {path}: {e}");
+                    self.navigator.remove_current();
                 }
             }
-        } else {
-            self.current_image = None;
-            if let Some(gpu) = &mut self.gpu {
-                gpu.clear_image();
-            }
-            self.needs_redraw = true;
         }
+        self.current_image = None;
+        self.gpu_needs_upload = false;
+        if let Some(gpu) = &mut self.gpu {
+            gpu.clear_image();
+        }
+        self.needs_redraw = true;
     }
 
     fn run_on_image_change_commands(&mut self) {
@@ -429,6 +433,14 @@ impl App {
     }
 
     pub fn execute_command(&mut self, command_str: &str) {
+        for subcmd in split_semicolon_commands(command_str) {
+            self.execute_single_command(&subcmd, 0);
+        }
+    }
+
+    fn execute_single_command(&mut self, command_str: &str, alias_depth: usize) {
+        const MAX_ALIAS_DEPTH: usize = 8;
+
         let trimmed = command_str.trim();
         if trimmed.is_empty() {
             return;
@@ -440,14 +452,18 @@ impl App {
         }
 
         let first = &words[0];
-        if let Some(target) = self.aliases.get(first).cloned() {
-            let mut new_cmd = target;
-            for w in &words[1..] {
-                new_cmd.push(' ');
-                new_cmd.push_str(w);
+        if alias_depth < MAX_ALIAS_DEPTH {
+            if let Some(target) = self.aliases.get(first).cloned() {
+                let mut new_cmd = target;
+                for w in &words[1..] {
+                    new_cmd.push(' ');
+                    new_cmd.push_str(w);
+                }
+                for subcmd in split_semicolon_commands(&new_cmd) {
+                    self.execute_single_command(&subcmd, alias_depth + 1);
+                }
+                return;
             }
-            self.execute_command(&new_cmd);
-            return;
         }
 
         self.needs_redraw = true;
@@ -582,12 +598,12 @@ impl App {
             "transparency" => {
                 if let Some(arg) = args.first() {
                     if arg.eq_ignore_ascii_case("next") {
-                        self.config.transparency_grid = self.config.transparency_grid.next();
+                        self.cycle_transparency();
                     } else if let Some(mode) = TransparencyGrid::parse(arg) {
-                        self.config.transparency_grid = mode;
+                        self.set_transparency(mode);
                     }
                 } else {
-                    self.config.transparency_grid = self.config.transparency_grid.next();
+                    self.cycle_transparency();
                 }
             }
             "bind" => {
@@ -621,13 +637,14 @@ impl App {
     }
 
     pub fn on_start(&mut self, host: &StartHost) -> bool {
-        let device = host.optics_gfx_device();
+        let Some(device) = host.try_optics_gfx_device() else {
+            return true;
+        };
         match GpuResources::new(device) {
             Ok(mut gpu) => {
                 if self.gpu_needs_upload {
                     if let Some(img) = &self.current_image {
                         if gpu.upload_image(img) {
-                            self.gpu_frame_idx = img.current_frame;
                             self.gpu_needs_upload = false;
                         }
                     }
@@ -650,7 +667,7 @@ impl App {
 
     pub fn on_build(&mut self, frame: &mut Frame<'_>, input: &Input) {
         if self.should_quit {
-            window::window_close();
+            Application::quit();
             return;
         }
 
@@ -669,6 +686,7 @@ impl App {
         let dt = now.duration_since(self.last_frame_time).as_secs_f64();
         self.last_frame_time = now;
 
+        let was_playing = self.viewport.playing;
         while let Ok(cmd) = self.ipc_rx.try_recv() {
             self.execute_command(&cmd);
         }
@@ -697,25 +715,15 @@ impl App {
         }
 
         // Mouse drag panning
-        let mouse_left_down = input.mouse_down(MouseButton::Left);
-        if mouse_left_down {
-            if let Some((last_x, last_y)) = self.last_cursor_pos {
-                if self.mouse_dragging {
-                    let dx = cur_x - last_x;
-                    let dy = cur_y - last_y;
-                    if dx != 0.0 || dy != 0.0 {
-                        if let Some(img) = &self.current_image {
-                            self.viewport.move_by(dx, dy, img.width, img.height);
-                            self.needs_redraw = true;
-                        }
-                    }
+        if let Some((_, (dx, dy))) = self.canvas_drag.update(input, true, &[MouseButton::Left]) {
+            if dx != 0.0 || dy != 0.0 {
+                if let Some(img) = &self.current_image {
+                    self.viewport
+                        .move_by(dx as f64, dy as f64, img.width, img.height);
+                    self.needs_redraw = true;
                 }
             }
-            self.mouse_dragging = true;
-        } else {
-            self.mouse_dragging = false;
         }
-        self.last_cursor_pos = Some((cur_x, cur_y));
 
         // Mouse wheel (discrete notches) and Wayland touchpad (continuous pixels, 40 px/notch per ADR-0036)
         const SCROLL_PIXELS_PER_NOTCH: f32 = 40.0;
@@ -746,6 +754,7 @@ impl App {
                         self.needs_redraw = true;
                     }
                     key::RETURN => {
+                        self.needs_redraw = true;
                         if let Some(cmd) = self.console.submit() {
                             self.execute_command(&cmd);
                         }
@@ -786,7 +795,10 @@ impl App {
                         self.console.complete();
                         self.needs_redraw = true;
                     }
-                    c if (32..=126).contains(&c) && committed_text.is_empty() => {
+                    c if (32..=126).contains(&c)
+                        && committed_text.is_empty()
+                        && (mods_mask & (mods::CTRL | mods::ALT | mods::SUPER)) == 0 =>
+                    {
                         let ch = (c as u8) as char;
                         let shifted = (mods_mask & mods::SHIFT) != 0;
                         let ch = if shifted { ch.to_ascii_uppercase() } else { ch };
@@ -798,8 +810,8 @@ impl App {
             } else {
                 // Check if triggering console with ':'
                 let is_colon = committed_text.contains(':')
-                    || k.key == ':' as i32
-                    || (k.key == ';' as i32 && (mods_mask & mods::SHIFT) != 0);
+                    || k.key == key::char(':')
+                    || (k.key == key::char(';') && (mods_mask & mods::SHIFT) != 0);
 
                 if is_colon {
                     self.console.activate();
@@ -823,13 +835,16 @@ impl App {
             }
         }
 
-        // Route committed text into active console (skipping the ':' frame that opened it)
-        if self.console.active && !console_just_activated && !committed_text.is_empty() {
-            for c in committed_text.chars() {
-                if !c.is_control() {
-                    self.console.insert_char(c);
-                    self.needs_redraw = true;
-                }
+        // A single IME commit may include both the opening colon and the command.
+        if self.console.active {
+            let text = if console_just_activated {
+                committed_text.strip_prefix(':').unwrap_or(committed_text)
+            } else {
+                committed_text
+            };
+            if !text.is_empty() {
+                self.console.insert_text(text);
+                self.needs_redraw = true;
             }
         }
 
@@ -840,6 +855,28 @@ impl App {
                 self.console.cursor_byte_offset() as u32,
                 false,
             );
+        }
+
+        // Handle Drag & Drop from Wayland file managers
+        if let Some(drop_info) = frame.dnd_drop_target("main_window", DndAction::COPY.0) {
+            if drop_info.is_dropped {
+                if let Some(payload) = drop_info.payload {
+                    for line in payload.lines() {
+                        let trimmed = line.trim();
+                        let path = if trimmed.starts_with("file://") {
+                            match window::file_uri_to_path(trimmed) {
+                                Some(p) => p,
+                                None => continue,
+                            }
+                        } else {
+                            trimmed.to_string()
+                        };
+                        if !path.is_empty() {
+                            self.open_paths(&[path], self.config.recursive_load);
+                        }
+                    }
+                }
+            }
         }
 
         // Check external file modification
@@ -865,8 +902,8 @@ impl App {
         if self.viewport.playing {
             if let Some(img) = &mut self.current_image {
                 if img.is_animated() {
-                    let changed = img.tick_animation(dt * 1000.0);
-                    if changed {
+                    // Time spent paused or viewing another image does not belong to this frame.
+                    if was_playing && !self.gpu_needs_upload && img.tick_animation(dt * 1000.0) {
                         self.gpu_needs_upload = true;
                         self.needs_redraw = true;
                     }
@@ -901,7 +938,7 @@ impl App {
             self.needs_redraw = false;
             if let Some(ms) = next_wake_ms {
                 if ms <= 16 {
-                    window::request_animation_frame();
+                    Application::request_frame();
                 } else {
                     window::schedule_wake_ms(ms);
                 }
@@ -913,90 +950,119 @@ impl App {
             }
         }
 
-        // Handle Drag & Drop from Wayland file managers
-        if let Some(drop_info) = frame.dnd_drop_target("main_window", DndAction::COPY.0) {
-            if drop_info.is_dropped {
-                if let Some(payload) = drop_info.payload {
-                    for line in payload.lines() {
-                        let trimmed = line.trim();
-                        let path = if trimmed.starts_with("file://") {
-                            match window::file_uri_to_path(trimmed) {
-                                Some(p) => p,
-                                None => continue,
-                            }
-                        } else {
-                            trimmed.to_string()
-                        };
-                        if !path.is_empty() {
-                            self.open_paths(&[path], self.config.recursive_load);
-                        }
-                    }
-                }
+        self.sync_window_title();
+        self.draw_chrome(frame, win_w_f, win_h_f);
+    }
+
+    fn sync_window_title(&mut self) {
+        let title = self.format_overlay_text(&self.config.title_text);
+        if title != self.last_window_title {
+            window::set_title(&title);
+            self.last_window_title = title;
+        }
+    }
+
+    fn draw_chrome(&self, frame: &mut Frame<'_>, width: f32, height: f32) {
+        let empty = self.current_image.is_none();
+        if !empty && !self.overlay_enabled && !self.console.active {
+            return;
+        }
+        let panel = Color::rgba(19, 24, 33, 238);
+        let foreground = Color::rgba(244, 247, 252, 255);
+        let muted = Color::rgba(184, 197, 216, 255);
+        let accent = Color::rgba(113, 224, 202, 255);
+        let overlay = |f: &mut Frame<'_>| {
+            if !empty && self.overlay_enabled {
+                let text = self.format_overlay_text(&self.config.overlay_text);
+                let panel_width = (f.measure_text(&text, 14.0).width.ceil() + 26.0)
+                    .min(width - 20.0)
+                    .max(1.0);
+                f.row()
+                    .width(panel_width)
+                    .bg(Color::from_raw(self.config.overlay_bg_color))
+                    .padding_xy(12.0, 7.0)
+                    .corner_radii(6.0)
+                    .show_flat(|f| {
+                        f.text(&text)
+                            .size(14.0)
+                            .color(Color::from_raw(self.config.overlay_text_color))
+                            .flex(1.0)
+                            .ellipsis()
+                            .show();
+                    });
             }
+        };
+        let mut column = frame.column().height(height);
+        if empty && !self.console.active {
+            column = column.items_center();
         }
-
-        // Optics UI immediate-mode chrome (OSD overlay & command console)
-        let show_overlay = self.overlay_enabled;
-        let show_console = self.console.active;
-
-        if show_overlay || show_console {
-            let overlay_text = if show_overlay {
-                Some(self.format_overlay_text(&self.config.overlay_text))
-            } else {
-                None
-            };
-
-            let pos_bottom = self.config.overlay_position_bottom;
-            let overlay_bg = Color::from_raw(self.config.overlay_bg_color);
-            let overlay_fg = Color::from_raw(self.config.overlay_text_color);
-
-            frame.column().show_flat(|f| {
-                if show_overlay && !pos_bottom {
-                    if let Some(txt) = &overlay_text {
-                        f.row()
-                            .bg(overlay_bg)
-                            .padding(8.0)
-                            .corner_radii(4.0)
-                            .show_flat(|f| {
-                                f.text(txt).color(overlay_fg).show();
-                            });
-                    }
-                }
-
-                f.flex(1.0);
-                f.spacer(0.0);
-
-                if show_overlay && pos_bottom {
-                    if let Some(txt) = &overlay_text {
-                        f.row()
-                            .bg(overlay_bg)
-                            .padding(8.0)
-                            .corner_radii(4.0)
-                            .show_flat(|f| {
-                                f.text(txt).color(overlay_fg).show();
-                            });
-                    }
-                }
-
-                if show_console {
-                    let prompt_text = format!(":{}", self.console.buffer);
-                    f.row()
-                        .bg(Color::rgba(15, 15, 15, 230))
-                        .padding(6.0)
-                        .corner_radii(2.0)
-                        .show_flat(|f| {
-                            f.text(&prompt_text).show();
-                        });
-                }
-            });
-        }
+        column.padding(10.0).gap(6.0).show_flat(|f| {
+            if !self.config.overlay_position_bottom {
+                overlay(f);
+            }
+            f.row().flex(1.0).show_flat(|_| {});
+            if empty && !self.console.active {
+                f.column()
+                    .width((width - 20.0).clamp(1.0, 280.0))
+                    .bg(panel)
+                    .padding(16.0)
+                    .gap(6.0)
+                    .corner_radii(8.0)
+                    .show_flat(|f| {
+                        f.text("Drop images here")
+                            .wrap(true)
+                            .size(18.0)
+                            .color(foreground)
+                            .show();
+                        f.text("Press : and type open <path>")
+                            .color(muted)
+                            .wrap(true)
+                            .show();
+                    });
+                f.row().flex(1.0).show_flat(|_| {});
+            }
+            if self.config.overlay_position_bottom {
+                overlay(f);
+            }
+            if self.console.active {
+                let (left, right) = self
+                    .console
+                    .buffer
+                    .split_at(self.console.cursor_byte_offset());
+                let left = visible_suffix(left, (width - 80.0).max(0.0), |s| {
+                    f.measure_text(s, 15.0).width
+                });
+                f.row()
+                    .bg(panel)
+                    .padding_xy(12.0, 9.0)
+                    .corner_radii(6.0)
+                    .show_flat(|f| {
+                        f.rich_text(&[
+                            TextSpan::new(": ").color(accent).bold(),
+                            TextSpan::new(left),
+                            TextSpan::new("|").color(accent).bold(),
+                            TextSpan::new(right),
+                        ])
+                        .size(15.0)
+                        .color(foreground)
+                        .flex(1.0)
+                        .ellipsis()
+                        .show();
+                        if self.console.buffer.is_empty() && width >= 420.0 {
+                            f.text("Tab  Complete    Enter  Run    Esc  Cancel")
+                                .size(13.0)
+                                .color(muted)
+                                .show();
+                        }
+                    });
+            }
+        });
     }
 
     pub fn on_record(&mut self, host: &mut RecordHost) {
         if self.gpu_needs_upload {
             if let (Some(gpu), Some(img)) = (&mut self.gpu, &self.current_image) {
                 if gpu.upload_image(img) {
-                    self.gpu_frame_idx = img.current_frame;
                     self.gpu_needs_upload = false;
                 }
             }
@@ -1135,13 +1201,26 @@ impl App {
         enc.restore();
     }
 
-    pub fn format_overlay_text(&self, template: &str) -> String {
-        let envs = self.get_env_vars();
-        let mut result = template.to_string();
-        for (k, v) in envs {
-            result = result.replace(&format!("${{{k}}}"), &v);
-            result = result.replace(&format!("${k}"), &v);
+    pub fn format_overlay_text(&self, mut template: &str) -> String {
+        // Only expand the original template. A filename may itself contain '$'.
+        let mut result = String::with_capacity(template.len());
+        while let Some((literal, rest)) = template.split_once('$') {
+            result.push_str(literal);
+            template = rest;
+            if let Some((name, tail)) = rest.strip_prefix('{').and_then(|s| s.split_once('}')) {
+                if self.write_variable(name, &mut result) {
+                    template = tail;
+                    continue;
+                }
+            } else if let Some(name) = Self::VARIABLES.iter().find(|&&name| rest.starts_with(name))
+            {
+                self.write_variable(name, &mut result);
+                template = &rest[name.len()..];
+                continue;
+            }
+            result.push('$');
         }
+        result.push_str(template);
         result
     }
 
@@ -1152,7 +1231,7 @@ impl App {
             }
         }
         self.should_quit = true;
-        window::window_close();
+        Application::quit();
     }
 
     pub fn toggle_fullscreen(&mut self) {
@@ -1170,34 +1249,40 @@ impl App {
     }
 
     pub fn next_image(&mut self, offset: isize) {
+        let previous = self.navigator.index();
         self.navigator.select_rel(offset);
-        self.reload_current_image();
+        if self.navigator.index() != previous || self.current_image.is_none() {
+            self.reload_current_image();
+        }
     }
 
     pub fn prev_image(&mut self, offset: isize) {
-        self.navigator.select_rel(-offset);
-        self.reload_current_image();
+        self.next_image(offset.saturating_neg());
     }
 
     pub fn goto_image(&mut self, index: isize) {
+        let previous = self.navigator.index();
         self.navigator.select_abs(index);
-        self.reload_current_image();
+        if self.navigator.index() != previous || self.current_image.is_none() {
+            self.reload_current_image();
+        }
     }
 
     pub fn close_image(&mut self, index: Option<isize>) {
-        if let Some(idx) = index {
-            if idx > 0 {
-                self.navigator.remove_at((idx - 1) as usize);
-            } else if idx < 0 {
-                let target = self.navigator.len() as isize + idx;
-                if target >= 0 {
-                    self.navigator.remove_at(target as usize);
-                }
+        let current = self.navigator.index();
+        let target = match index {
+            None => current,
+            Some(0) => return,
+            Some(i) if i > 0 => (i - 1) as usize,
+            Some(i) => (self.navigator.len() as isize + i) as usize,
+        };
+        if target < self.navigator.len() {
+            self.navigator.remove_at(target);
+            self.needs_redraw = true;
+            if target == current {
+                self.reload_current_image();
             }
-        } else {
-            self.navigator.remove_current();
         }
-        self.reload_current_image();
     }
 
     pub fn close_all_images(&mut self) {
@@ -1206,9 +1291,11 @@ impl App {
     }
 
     pub fn open_paths(&mut self, paths: &[String], recursive: bool) {
+        let previous_len = self.navigator.len();
         for p in paths {
             self.navigator.add(p, recursive);
         }
+        self.needs_redraw |= previous_len != self.navigator.len();
         if self.current_image.is_none() {
             self.reload_current_image();
         }
@@ -1323,55 +1410,62 @@ impl App {
         self.needs_redraw = true;
     }
 
-    pub fn get_env_vars(&self) -> Vec<(&'static str, String)> {
-        let pid = std::process::id().to_string();
-        let cur_file = self.navigator.selection().unwrap_or("").to_string();
-        let scaling_mode = self.viewport.scaling_mode.as_str().to_string();
-        let upscaling_method = self.viewport.upscaling_method.as_str().to_string();
-        let transparency = self.config.transparency_grid.name().to_string();
-        let loading = if self.current_image.is_some() {
-            "0"
-        } else {
-            "1"
-        }
-        .to_string();
-        let cur_idx = if self.navigator.is_empty() {
-            "0".to_string()
-        } else {
-            (self.navigator.index() + 1).to_string()
-        };
-        let file_count = self.navigator.len().to_string();
-        let (w, h) = self
-            .current_image
-            .as_ref()
-            .map(|i| (i.width.to_string(), i.height.to_string()))
-            .unwrap_or(("0".into(), "0".into()));
-        let scale = format!("{:.0}", self.viewport.scale * 100.0);
-        let duration = self.config.slideshow_duration.to_string();
-        let elapsed = format!("{:.1}", self.slideshow_elapsed_s);
-        let format_name = self
-            .current_image
-            .as_ref()
-            .map(|i| i.format_name.clone())
-            .unwrap_or_default();
+    const VARIABLES: &'static [&'static str] = &[
+        "ufm_pid",
+        "unframed_pid",
+        "ufm_current_file",
+        "ufm_format",
+        "ufm_scaling_mode",
+        "ufm_upscaling_method",
+        "ufm_transparency",
+        "ufm_loading",
+        "ufm_current_index",
+        "ufm_file_count",
+        "ufm_width",
+        "ufm_height",
+        "ufm_scale",
+        "ufm_slideshow_duration",
+        "ufm_slideshow_elapsed",
+    ];
 
-        vec![
-            ("ufm_pid", pid.clone()),
-            ("unframed_pid", pid),
-            ("ufm_current_file", cur_file),
-            ("ufm_format", format_name),
-            ("ufm_scaling_mode", scaling_mode),
-            ("ufm_upscaling_method", upscaling_method),
-            ("ufm_transparency", transparency),
-            ("ufm_loading", loading),
-            ("ufm_current_index", cur_idx),
-            ("ufm_file_count", file_count),
-            ("ufm_width", w),
-            ("ufm_height", h),
-            ("ufm_scale", scale),
-            ("ufm_slideshow_duration", duration),
-            ("ufm_slideshow_elapsed", elapsed),
-        ]
+    fn write_variable(&self, name: &str, out: &mut String) -> bool {
+        let img = self.current_image.as_ref();
+        match name {
+            "ufm_pid" | "unframed_pid" => write!(out, "{}", std::process::id()).unwrap(),
+            "ufm_current_file" => out.push_str(self.navigator.selection().unwrap_or("")),
+            "ufm_format" => out.push_str(img.map_or("", |i| i.format_name.as_str())),
+            "ufm_scaling_mode" => out.push_str(self.viewport.scaling_mode.as_str()),
+            "ufm_upscaling_method" => out.push_str(self.viewport.upscaling_method.as_str()),
+            "ufm_transparency" => out.push_str(self.config.transparency_grid.name()),
+            "ufm_loading" => out.push(if img.is_some() { '0' } else { '1' }),
+            "ufm_current_index" => {
+                let index = if self.navigator.is_empty() {
+                    0
+                } else {
+                    self.navigator.index() + 1
+                };
+                write!(out, "{index}").unwrap();
+            }
+            "ufm_file_count" => write!(out, "{}", self.navigator.len()).unwrap(),
+            "ufm_width" => write!(out, "{}", img.map_or(0, |i| i.width)).unwrap(),
+            "ufm_height" => write!(out, "{}", img.map_or(0, |i| i.height)).unwrap(),
+            "ufm_scale" => write!(out, "{:.0}", self.viewport.scale * 100.0).unwrap(),
+            "ufm_slideshow_duration" => write!(out, "{}", self.config.slideshow_duration).unwrap(),
+            "ufm_slideshow_elapsed" => write!(out, "{:.1}", self.slideshow_elapsed_s).unwrap(),
+            _ => return false,
+        }
+        true
+    }
+
+    pub fn get_env_vars(&self) -> Vec<(&'static str, String)> {
+        Self::VARIABLES
+            .iter()
+            .map(|&name| {
+                let mut value = String::new();
+                self.write_variable(name, &mut value);
+                (name, value)
+            })
+            .collect()
     }
 }
 
@@ -1418,6 +1512,48 @@ mod tests {
         assert_eq!(app.config.transparency_grid, TransparencyGrid::Off);
         app.execute_command("transparency checks-light");
         assert_eq!(app.config.transparency_grid, TransparencyGrid::ChecksLight);
+
+        // Compound semicolon chaining in execute_command
+        app.execute_command("rotate to 0; flip horizontal; transparency off");
+        assert_eq!(app.viewport.rotation, 0.0);
+        assert!(!app.viewport.mirrored);
+        assert_eq!(app.config.transparency_grid, TransparencyGrid::Off);
+
+        // Cyclic alias must terminate safely without stack overflow
+        app.execute_command("alias loop_a loop_b");
+        app.execute_command("alias loop_b loop_a");
+        app.execute_command("loop_a");
+    }
+
+    #[test]
+    fn unchanged_selection_preserves_view() {
+        let mut app = App::new(
+            Config::default(),
+            vec!["samples".into()],
+            None,
+            vec![],
+            vec![],
+        );
+        app.goto_image(2);
+        app.viewport.scale = 3.0;
+        app.gpu_needs_upload = false;
+        app.close_image(Some(1));
+        app.goto_image(1);
+        app.navigator.loop_input = false;
+        app.prev_image(1);
+        assert!(!app.gpu_needs_upload);
+        assert_eq!(app.viewport.scale, 3.0);
+        assert_eq!(
+            app.navigator.selection(),
+            app.current_image.as_ref().unwrap().path.as_deref()
+        );
+    }
+
+    #[test]
+    fn console_keeps_utf8_caret_visible() {
+        let measure = |s: &str| s.chars().count() as f32;
+        assert_eq!(visible_suffix("open 图片.png", 5.0, measure), "片.png");
+        assert_eq!(visible_suffix("中文", 0.0, measure), "");
     }
 
     #[test]
@@ -1427,6 +1563,15 @@ mod tests {
         let text =
             app.format_overlay_text("[$ufm_current_index/$ufm_file_count] $ufm_scaling_mode");
         assert_eq!(text, "[0/0] full");
+        let mut app = app;
+        app.navigator.add("图$ufm_width.png", false);
+        assert_eq!(
+            app.format_overlay_text("${ufm_current_file} $unknown ${ufm_width}"),
+            "图$ufm_width.png $unknown 0"
+        );
+        for (key, value) in app.get_env_vars() {
+            assert_eq!(app.format_overlay_text(&format!("${key}")), value);
+        }
     }
 
     #[test]

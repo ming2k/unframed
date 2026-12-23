@@ -42,13 +42,13 @@ We require a definitive architectural direction for Unframed's display and windo
 We establish **Unframed** as an exclusively Wayland-native application:
 
 1. **Abolition of X11**: The codebase shall link zero X11 libraries (`libX11`, `libXext`, `libxcb`). No dual-backend abstraction layers or X11 fallback codepaths shall exist.
-2. **Native Wayland Presentation**: Window lifecycle, surface allocation, buffer passing, and event pump are handled directly via Wayland protocols through the `iris` platform shell.
+2. **Native Wayland Presentation**: Window lifecycle, surface allocation, buffer passing, and event pump are handled directly via Wayland protocols through the `optics-window` platform shell (via `optics-app`).
 3. **Startup Enforcement**: If neither `WAYLAND_DISPLAY` nor `WAYLAND_SOCKET` is detected at process initialization, Unframed aborts immediately with a clear error message.
 
 ### Normative Invariants Established
 
-- `[INV-ARCH-01] Pure Wayland Purity`: The application requires a valid Wayland environment at launch and unconditionally refuses execution in non-Wayland environments (`src/main.rs:64`).
-- `[INV-ARCH-02] Zero X11 Dependency`: The workspace dependency graph contains zero references to X11 client libraries (`Cargo.toml`).
+- `[INV-ARCH-01] Pure Wayland Guarantee`: The application requires a valid Wayland environment at launch and unconditionally refuses execution in non-Wayland environments (`src/lib.rs`).
+- `[INV-ARCH-02] Optics Graphics Substrate`: The workspace dependency graph contains zero references to X11 client libraries and routes all presentation through `optics-app` (`Cargo.toml`).
 
 ---
 

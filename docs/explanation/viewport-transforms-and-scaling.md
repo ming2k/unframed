@@ -43,24 +43,14 @@ $$S = \max\left(\frac{W_{\text{win}}}{W_{\text{img}}}, \frac{H_{\text{win}}}{H_{
 
 ---
 
-## 3. Rotation and Aspect Inversion
+## 3. Rotation and Mirroring
 
-Unframed supports orthogonal clockwise rotation in increments of 90 degrees ($\theta \in \{0^\circ, 90^\circ, 180^\circ, 270^\circ\}$) and horizontal/vertical flipping:
+Unframed supports arbitrary clockwise rotation (commonly in 90-degree increments via `rotate by 90`) and horizontal/vertical flipping:
 
-```text
-           0°                   90°                  180°                 270°
-     ┌───────────┐         ┌───────┐            ┌───────────┐         ┌───────┐
-     │  TOP (W)  │         │       │            │  BOT (W)  │         │       │
-     │           │ (H)     │   W   │ (W)        │           │ (H)     │   W   │ (W)
-     │           │         │       │            │           │         │       │
-     └───────────┘         └───────┘            └───────────┘         └───────┘
-                              (H)                                        (H)
-```
-
-When $\theta \in \{90^\circ, 270^\circ\}$, the effective width and height of the image space are transposed:
-$$W_{\text{eff}} = H_{\text{img}}, \quad H_{\text{eff}} = W_{\text{img}}$$
-
-This ensures that fit algorithms (`Full`, `Shrink`, `Crop`) compute scale bounds against the rotated bounding box rather than the pre-rotated texture dimensions.
+- **Rotation**: Applied around the rendered image center in the `optics_app::gfx::Encoder` transform stack (`enc.translate(cx, cy)` → `enc.scale(...)` → `enc.rotate(rad)` → `enc.translate(-scaled_w * 0.5, -scaled_h * 0.5)`).
+- **Horizontal Flip**: Toggles `viewport.mirrored`, negating the X scale axis around the image center.
+- **Vertical Flip**: Toggles `viewport.mirrored` and rotates by `-180°`, composing cleanly with arbitrary rotations.
+- **Inverse-Affine Culling**: Before drawing image-bound transparency checkerboards, `compute_local_viewport_aabb` applies the inverse translation, mirror, and rotation to the four window corners so only tiles intersecting the visible viewport are recorded.
 
 ---
 

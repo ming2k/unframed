@@ -25,12 +25,9 @@ cargo build --locked --release
 OPTICS_SOURCE_DIR="$PWD/../optics" OPTICS_BUILD_DIR="$PWD/../optics/build" cargo build --locked --release
 ```
 
-For local cross-repository iteration against unpublished Optics changes, see the [Local Worktree Guide](../dev/local-worktree.md).
-
 Upon successful compilation, the following binaries will be present in `target/release/`:
-- `unframed`: The primary image viewer application.
-- `unframed-msg`: The native IPC control utility.
-- `ufm-msg`: Companion IPC tool for controlling `ufm` from scripts.
+- `ufm`: The primary image viewer application (aliased as `unframed`).
+- `ufm-msg`: Companion IPC tool for controlling `ufm` from scripts (aliased as `unframed-msg`).
 
 ---
 

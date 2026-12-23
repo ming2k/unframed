@@ -1,6 +1,6 @@
 # Command-Line Interface (CLI) Reference
 
-This document provides the authoritative reference for the command-line flags, options, and input handling for the `unframed` binary.
+This document provides the authoritative reference for the command-line flags, options, and input handling for the `ufm` (aliased as `unframed`) binary.
 
 ---
 
@@ -19,7 +19,7 @@ find . -name "*.png" | unframed [options]
 | Option | Argument | Description | Default |
 | :--- | :--- | :--- | :--- |
 | `-h`, `--help` | None | Print command summary and exit immediately. | — |
-| `-v`, `--version` | None | Print version string and exit immediately. | `0.0.2` |
+| `-v`, `--version` | None | Print version string and exit immediately. | `0.0.3` |
 | `-b` | `<background>` | Set canvas background: a 6-digit hex color (`RRGGBB` or `#RRGGBB`) or the literal string `checks` for transparency grid. | `000000` (black) |
 | `-B`, `--transparency` | `<mode>` | Set image transparency presentation: `checks-light`, `checks-dark`, `white`, `black`, or `off`. | `checks-light` |
 | `-c` | `<command>` | Command to execute immediately after launch. Can be repeated multiple times. | None |

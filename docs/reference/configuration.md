@@ -12,7 +12,10 @@ Unframed resolves its configuration file by checking the following paths in orde
 2. `$unframed_config` environment variable
 3. `$XDG_CONFIG_HOME/ufm/config` (or `~/.config/ufm/config`)
 4. `$XDG_CONFIG_HOME/unframed/config` (or `~/.config/unframed/config`)
-5. `/etc/ufm/config`
+5. `~/.ufm_config`
+6. `~/.unframed_config`
+7. `/etc/ufm/config`
+8. `/usr/local/etc/ufm/config`
 
 If no configuration file is found, built-in defaults are used.
 
@@ -42,12 +45,11 @@ Lines starting with `#` or `;` are treated as comments and ignored.
 | `list_files_at_exit`| Boolean | `false` | When `true`, prints remaining unviewed paths to stdout on exit. |
 | `loop_input` | Boolean | `true` | When `true`, reaching the end of the playlist wraps to the beginning. |
 | `overlay` | Boolean | `false` | Initial visibility of the OSD overlay HUD. |
-| `overlay_font` | String | `"Monospace:24"` | Font description for the overlay (family and size). |
 | `overlay_text` | String | Template | Text template displayed inside the OSD HUD banner. |
 | `overlay_text_color`| Hex | `FFFFFF` | Foreground text color in 6-digit RGB or 8-digit ARGB hex. |
-| `overlay_bg_color` | Hex | `C3000000` | Background banner color in 6-digit RGB or 8-digit ARGB hex. |
+| `overlay_bg_color` / `overlay_background_color` | Hex | `C3000000` | Background banner color in 6-digit RGB or 8-digit ARGB hex. |
 | `overlay_position_bottom` | Boolean | `false` | When `true`, positions OSD at bottom; when `false`, at top. |
-| `recursive_load` | Boolean | `false` | Recursively load recognized images inside directories by default. |
+| `recursively` / `recursive_load` | Boolean | `false` | Recursively load recognized images inside directories by default. |
 | `scaling_mode` | String | `full` | Default scaling algorithm: `none`, `shrink`, `full`, or `crop`. |
 | `slideshow_duration`| Float | `0.0` | Initial slideshow interval in seconds (`0.0` disables timer). |
 | `suppress_default_binds` | Boolean | `false` | When `true`, Unframed clears all default keybindings. |

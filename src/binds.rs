@@ -35,17 +35,6 @@ impl Binds {
         }
     }
 
-    #[allow(dead_code)]
-    pub fn clear(&mut self) {
-        self.root = BindNode::default();
-        self.accumulated.clear();
-    }
-
-    #[allow(dead_code)]
-    pub fn clear_input(&mut self) {
-        self.accumulated.clear();
-    }
-
     /// Add a key sequence binding. `key_seq` can be "q", "gg", "<Left>", "<Shift+G>", "<Ctrl+r>", etc.
     /// `command` can be multiple commands separated by semicolon.
     pub fn add(&mut self, key_seq: &str, command: &str) {
@@ -79,7 +68,7 @@ impl Binds {
 
     /// Handle a single key event string like "q", "g", "<Left>", "<Ctrl+r>".
     pub fn handle_key(&mut self, key_str: &str) -> BindAction {
-        if key_str == "Escape" && !self.accumulated.is_empty() {
+        if (key_str == "<Escape>" || key_str == "Escape") && !self.accumulated.is_empty() {
             self.accumulated.clear();
             return BindAction::None;
         }
@@ -336,6 +325,22 @@ mod tests {
         assert_eq!(
             binds.handle_key("<Shift+X>"),
             BindAction::Execute(vec!["exec rm \"$ufm_current_file\"".into(), "close".into()])
+        );
+    }
+
+    #[test]
+    fn test_escape_cancels_pending_chord() {
+        let mut binds = Binds::new();
+        binds.add("gg", "goto 1");
+        binds.add("<Escape>", "quit");
+
+        assert_eq!(binds.handle_key("g"), BindAction::Pending);
+        assert_eq!(binds.handle_key("<Escape>"), BindAction::None);
+        // After cancellation, a single 'g' starts a fresh pending chord
+        assert_eq!(binds.handle_key("g"), BindAction::Pending);
+        assert_eq!(
+            binds.handle_key("g"),
+            BindAction::Execute(vec!["goto 1".into()])
         );
     }
 }

@@ -10,7 +10,7 @@ This document describes the module breakdown and internal boundaries of `ufm`.
 src/
 ├── lib.rs              # Library exports and run() CLI driver
 ├── main.rs             # Default ufm binary entrypoint
-├── app.rs              # App state, on_build and on_paint callbacks
+├── app.rs              # App state, on_start, on_stop, on_build, and on_record callbacks
 ├── binds.rs            # Trie prefix tree for keyboard chords and shortcuts
 ├── commands.rs         # Command word splitting and default aliases
 ├── config.rs           # INI configuration parser ([options], [aliases], [binds])
@@ -38,12 +38,12 @@ src/
 [image_loader::load_image_from_*] ──> [LoadedImage { frames, duration_ms, format }]
                                                       │
                                                       ▼ (Texture Upload)
-[iris::Application::run] ──> [on_paint] ──> [flux::Image (Vulkan VkImage)]
-                                                      │
-                                                      ▼
-                                           [flux_canvas::draw_image_sampled]
+[optics_app::Application::builder] ──> [on_record] ──> [optics_app::gfx::Image]
+                                                           │
+                                                           ▼
+                                            [optics_app::gfx::Encoder display list]
 ```
 
 1. Files or piped data are loaded into memory and converted to standard 32-bit premultiplied RGBA.
-2. In `on_paint`, textures are uploaded lazily to Vulkan `flux::Image` when the frame index or current image changes.
-3. Affine matrices in `viewport.rs` calculate exact subpixel offsets for `flux::CanvasCommands`.
+2. In `on_record`, textures are uploaded lazily to `optics_app::gfx::Image` when the frame index or current image changes.
+3. Affine transforms in `viewport.rs` calculate exact subpixel offsets for `optics_app::gfx::Encoder`.

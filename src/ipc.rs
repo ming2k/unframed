@@ -177,9 +177,7 @@ fn handle_client(stream: UnixStream, tx_conn: Sender<String>) {
                     if tx_conn.send(trimmed.to_string()).is_err() {
                         break;
                     }
-                    let _ = optics_app::window::post_to_main_thread(|| {
-                        optics_app::window::request_animation_frame();
-                    });
+                    let _ = optics_app::Application::post(optics_app::Application::request_frame);
                 }
             }
             Err(_) => break,

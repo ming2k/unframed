@@ -48,7 +48,7 @@ We reject dynamic color adaptation as an anti-pattern and implement **Isolated I
 - **Image Transparency Backing (`TransparencyGrid`)**: Renders strictly **within the local bounding box of the active image** (`(0.0, 0.0)` to `(scaled_w, scaled_h)`).
 
 ### 2. Coordinate Transformation Alignment
-The transparency grid is drawn inside the image's local transformation scope (`canvas.translate(cx, cy); canvas.rotate(...); canvas.scale(...)`). Consequently:
+The transparency grid is drawn inside the image's local transformation scope (`enc.translate(cx, cy); enc.scale(...); enc.rotate(...)`). Consequently:
 - Checkerboard tiles move, zoom, and rotate in 1:1 mathematical alignment with the image quad.
 - Window gutters outside the image bounds remain pure, uncluttered window canvas background.
 - Fixed 16px screen-space tile proportions avoid moiré or giant blocks across any viewport scale.

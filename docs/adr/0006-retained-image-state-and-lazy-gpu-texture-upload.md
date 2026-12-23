@@ -39,14 +39,14 @@ We implement a **Retained Frame Cache with Lazy GPU Upload** (`src/app.rs`):
 1. **Retained CPU Cache (`LoadedImage`)**: Decoded RGBA pixel buffers are retained in CPU memory. Multi-frame animations hold an array of decoded frames with native delay metadata.
 2. **Lazy GPU Upload via Dirty Flag (`gpu_needs_upload`)**:
    - Switching images or advancing animation frames asserts `self.gpu_needs_upload = true`.
-   - The paint callback (`on_paint`) checks this flag:
-     - If `true`: uploads pixel bytes to the Vulkan `flux::Image` texture and resets the flag.
+   - The record callback (`on_record`) checks this flag:
+     - If `true`: uploads pixel bytes to the Vulkan `optics_app::gfx::Image` texture (reusing via `update_region` when dimensions match) and resets the flag.
      - If `false`: reuses the existing GPU texture directly with updated transformation matrices.
-3. **Automatic Texture Eviction**: When a new image is loaded, any prior GPU `flux::Image` instance is dropped, releasing VRAM allocations immediately.
+3. **Automatic Texture Eviction**: When a new image with different dimensions is loaded or all images are closed, the prior GPU `optics_app::gfx::Image` instance is replaced or dropped, releasing VRAM allocations immediately.
 
 ### Normative Invariants Established
 
-- `[INV-ARCH-04] Retained Frame Cache & Lazy GPU Upload`: Pixel uploading is decoupled from frame drawing; GPU texture synchronization occurs strictly on dirty flags (`src/app.rs`).
+- `[INV-ARCH-08] Retained Frame Cache & Lazy GPU Upload`: Pixel uploading is decoupled from frame drawing; GPU texture synchronization occurs strictly on dirty flags (`src/app.rs`).
 
 ---
 

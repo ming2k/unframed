@@ -12,7 +12,7 @@ Before building, confirm your environment satisfies these requirements:
 | :--- | :--- |
 | **Rust Toolchain** | Rust 1.85+ with Cargo (`rustc --version`, `cargo --version`). |
 | **Optics Native Libraries** | `Cargo.toml` pins a tagged `ming2k/optics` Git release and statically links Optics by default (`features = ["static"]`). Native libraries are discovered from system `pkg-config` or an uninstalled sibling build via `OPTICS_SOURCE_DIR` / `OPTICS_BUILD_DIR`. For cross-repo iteration against unpublished Optics changes, use the [Local Worktree](local-worktree.md) workflow. |
-| **Wayland Compositor** | **Pure Wayland only** (`[INV-WAYLAND-ONLY]`). An active Wayland session (`WAYLAND_DISPLAY` or `WAYLAND_SOCKET`) is required; X11 / XWayland is intentionally unsupported. |
+| **Wayland Compositor** | **Pure Wayland only** (`[INV-ARCH-01]`). An active Wayland session (`WAYLAND_DISPLAY` or `WAYLAND_SOCKET`) is required; X11 / XWayland is intentionally unsupported. |
 | **Vulkan 1.3 Driver** | A working Vulkan ICD (e.g., Mesa RADV / ANV or NVIDIA Vulkan) for GPU-accelerated rendering via `optics-gfx`. |
 
 Expected directory topology when building against a sibling Optics checkout:
@@ -183,4 +183,4 @@ When modifying rendering, viewport math, input handling, OSD layout, or animatio
 - Verify a Vulkan 1.3 driver is installed (`vulkaninfo --summary`). On Linux with Mesa, install `mesa-vulkan-drivers` (Debian/Ubuntu) or `vulkan-radeon` / `vulkan-intel` (Arch).
 
 ### Stale IPC Socket Files
-- Normal exit (`q` or `:quit`) automatically unlinks `$XDG_RUNTIME_DIR/ufm-$PID.sock`. If a process was terminated with `SIGKILL`, remove leftover socket files with `rm -f "${XDG_RUNTIME_DIR:-/tmp}"/ufm-*.sock`.
+- Normal exit (`q` or `:quit`) automatically unlinks `$XDG_RUNTIME_DIR/ufm-$PID.sock`. If a process was terminated with `SIGKILL`, remove leftover socket files with `rm -f "${XDG_RUNTIME_DIR:-/tmp/ufm-$(id -u)}"/ufm-*.sock "${XDG_RUNTIME_DIR:-/tmp/ufm-$(id -u)}"/unframed-*.sock`.

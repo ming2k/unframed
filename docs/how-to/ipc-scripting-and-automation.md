@@ -7,8 +7,8 @@ Unframed (`ufm`) exposes a UNIX domain socket server allowing external shell scr
 ## 1. IPC Socket Discovery
 
 When an instance starts, it listens on:
-- `$XDG_RUNTIME_DIR/ufm-$PID.sock`
-- Or `/tmp/ufm-$PID.sock` if `$XDG_RUNTIME_DIR` is unset.
+- `$XDG_RUNTIME_DIR/ufm-$PID.sock` (and `unframed-$PID.sock`)
+- Or `/tmp/ufm-$UID/ufm-$PID.sock` (inside an owner-only `0700` directory) if `$XDG_RUNTIME_DIR` is unset.
 
 ---
 

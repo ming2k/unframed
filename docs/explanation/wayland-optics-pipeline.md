@@ -21,7 +21,7 @@ Each frame driven by `optics-app` / `optics-window` executes in two strictly ord
       - Render UI Chrome via optics_app::ui (Overlay & Console)
       - Decide display cadence:
           * If needs_redraw || gpu_needs_upload: record & present;
-            arm schedule_wake_ms() or request_animation_frame() if timer active
+            arm schedule_wake_ms() or Application::request_frame() if timer active
           * Else: record_mark_static();
             arm schedule_wake_ms() if timer active
                       │
@@ -46,7 +46,7 @@ Traditional image viewers either poll continuously (burning GPU power) or block 
 
 `ufm` combines `optics-window`'s precision cadence model:
 - **Low-Power Idle**: When an image is loaded and static, `ufm` signals `optics_app::window::record_mark_static()`. The backend skips the entire record → clear → submit → present cycle, achieving 0% GPU utilization while idle.
-- **Deadline-Driven Animation & Slideshow**: When playing an animated GIF/WebP or advancing a slideshow, `ufm` computes the exact millisecond deadline to the next frame/slide and calls `optics_app::window::schedule_wake_ms(ms)` (falling back to `optics_app::window::request_animation_frame()` for sub-16ms cadences), avoiding unnecessary high-refresh spinning between discrete frames.
+- **Deadline-Driven Animation & Slideshow**: When playing an animated GIF/WebP or advancing a slideshow, `ufm` computes the exact millisecond deadline to the next frame/slide and calls `optics_app::window::schedule_wake_ms(ms)` (falling back to `optics_app::Application::request_frame()` for sub-16ms cadences), avoiding unnecessary high-refresh spinning between discrete frames.
 
 ---
 

@@ -37,7 +37,7 @@ An ultra-fast, modern, Wayland-native image viewer written in Rust and powered b
 ### Prerequisites
 
 Ensure you have:
-- A working Rust toolchain (1.75+)
+- A working Rust toolchain (1.85+)
 - Vulkan graphics drivers (RADV, ANV, or NVIDIA Vulkan ICD)
 - Wayland compositor (`WAYLAND_DISPLAY` set)
 - Optics native libraries installed system-wide, or compiled in a sibling `../optics` checkout (`OPTICS_SOURCE_DIR="$PWD/../optics" OPTICS_BUILD_DIR="$PWD/../optics/build"`)
@@ -134,6 +134,7 @@ Press `:` at any time to open the interactive command console. Supported command
 - `upscaling <linear|nearest_neighbour|next>`: Configure upscaling filter.
 - `slideshow <+amount|-amount|duration>`: Adjust or set slideshow duration.
 - `background <checks|hex>`: Change background appearance.
+- `transparency <checks-light|checks-dark|white|black|off|next>`: Configure or cycle image transparency backing.
 - `center`: Re-center image.
 - `reset`: Reset viewport transforms.
 - `exec <shell command>`: Execute shell command with `$ufm_*` environment variables.
@@ -168,15 +169,15 @@ ufm-msg $PID open ~/Pictures/new.svg
 
 Refer to the in-depth documentation following the Diátaxis model:
 - [Getting Started Tutorial](docs/tutorials/getting-started.md)
-- [How-to: Custom Keybindings & Chords](docs/how-to/keybindings.md)
-- [How-to: Tiling WM & IPC Scripting](docs/how-to/scripting-and-ipc.md)
+- [How-to: Custom Keybindings & Chords](docs/how-to/configure-keybindings.md)
+- [How-to: Tiling WM & IPC Scripting](docs/how-to/ipc-scripting-and-automation.md)
 - [Reference: CLI Parameters](docs/reference/cli.md)
 - [Reference: Interactive Commands](docs/reference/commands.md)
 - [Reference: Configuration File](docs/reference/configuration.md)
-- [Reference: Supported Formats](docs/reference/supported-formats.md)
+- [Reference: Supported Formats](docs/reference/format-support.md)
 - [Explanation: Architecture Overview](docs/explanation/architecture-overview.md)
 - [Explanation: Wayland & Optics Pipeline](docs/explanation/wayland-optics-pipeline.md)
-- [Architecture Decision Records (ADRs)](docs/adr/0001-wayland-only-architecture-with-optics.md)
+- [Architecture Decision Records (ADRs)](docs/adr/index.md)
 - [Development & Subsystems Topology](docs/dev/subsystems.md)
 - [Development & Testing Strategy](docs/dev/testing.md)
 - [Build & Run Guide](docs/dev/build-and-run.md)

@@ -3,7 +3,7 @@ use image::{Delay, Frame, RgbaImage};
 use optics_app::gfx::{Canvas, CanvasPassOptions, Encoder};
 use std::fs::{self, File};
 use unframed::app::App;
-use unframed::config::{pack_premul_color, BackgroundMode, Config, TransparencyGrid};
+use unframed::config::{pack_color, BackgroundMode, Config, TransparencyGrid};
 use unframed::image_loader::load_image_from_bytes;
 use unframed::navigator::Navigator;
 use unframed::ppm::parse_pnm;
@@ -117,6 +117,15 @@ fn test_gif_animation_loading_and_tick() {
     let changed = img.tick_animation(30.0);
     assert!(changed);
     assert_eq!(img.current_frame, 1);
+
+    // Long stalls skip complete cycles, even with unequal frame delays.
+    img.frames[1].duration_ms = 80;
+    assert!(!img.tick_animation(130_000_000.0));
+    assert_eq!(img.frame_timer_ms, 10.0);
+    assert!(img.tick_animation(210.0));
+    assert_eq!(img.current_frame, 0);
+    assert_eq!(img.frame_timer_ms, 10.0);
+    assert!(img.tick_animation(40.0));
 
     // Manual next frame
     img.next_frame();
@@ -309,7 +318,7 @@ fn test_headless_cpu_display_list_scene_and_hidpi() {
     let config = Config {
         width: 128,
         height: 128,
-        background: BackgroundMode::Solid(pack_premul_color(0x10, 0x20, 0x30, 0xFF)),
+        background: BackgroundMode::Solid(pack_color(0x10, 0x20, 0x30, 0xFF)),
         transparency_grid: TransparencyGrid::ChecksLight,
         scaling_mode: ScalingMode::None,
         ..Default::default()
@@ -442,13 +451,13 @@ fn test_bundled_sample_images_load_cleanly() {
 
 #[test]
 fn test_headless_ui_on_build_console_touchpad_and_overlay() {
-    use optics_app::ui::{mods, Input, Ui};
+    use optics_app::ui::{key, mods, Input, Ui};
 
     let config = Config {
         width: 800,
         height: 600,
         overlay_enabled: true,
-        overlay_text_color: pack_premul_color(0xFF, 0xCC, 0x00, 0xFF),
+        overlay_text_color: pack_color(0xFF, 0xCC, 0x00, 0xFF),
         scaling_mode: ScalingMode::None,
         ..Default::default()
     };
@@ -475,7 +484,7 @@ fn test_headless_ui_on_build_console_touchpad_and_overlay() {
     // 2. Pressing ':' activates console without inserting ':' into the buffer
     let mut colon_in = Input::new((800.0, 600.0), 1.0 / 60.0);
     colon_in.set_mods(mods::SHIFT);
-    colon_in.push_key(';' as i32, true, false);
+    colon_in.push_key(key::char(';'), true, false);
     colon_in.set_text(":");
     ui.frame(&colon_in, |frame| app.on_build(frame, &colon_in));
     assert!(app.console.active);
@@ -491,4 +500,96 @@ fn test_headless_ui_on_build_console_touchpad_and_overlay() {
     ui.frame(&text_in, |frame| app.on_build(frame, &text_in));
     assert_eq!(app.console.buffer, "next");
     assert_eq!(app.console.cursor_byte_offset(), 4);
+
+    app.console.deactivate();
+    colon_in.set_text(":open 图片.png");
+    ui.frame(&colon_in, |frame| app.on_build(frame, &colon_in));
+    assert_eq!(app.console.buffer, "open 图片.png");
+    assert_eq!(app.console.cursor_byte_offset(), app.console.buffer.len());
+}
+
+#[test]
+fn test_headless_app_full_lifecycle_scene_and_quit() {
+    use optics_app::ui::key;
+    use optics_app::{Config as AppConfig, HeadlessApp, HeadlessConfig};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let config = Config {
+        width: 128,
+        height: 128,
+        background: BackgroundMode::Solid(pack_color(0x10, 0x20, 0x30, 0xFF)),
+        transparency_grid: TransparencyGrid::ChecksLight,
+        scaling_mode: ScalingMode::None,
+        ..Default::default()
+    };
+
+    let app = Rc::new(RefCell::new(App::new(config, vec![], None, vec![], vec![])));
+    {
+        let mut a = app.borrow_mut();
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"></svg>"##;
+        let img = load_image_from_bytes(svg, Some("blank.svg")).expect("load blank svg");
+        a.viewport.reset(img.width, img.height);
+        a.current_image = Some(img);
+    }
+
+    let app_start = Rc::clone(&app);
+    let app_stop = Rc::clone(&app);
+    let app_record = Rc::clone(&app);
+    let app_build = Rc::clone(&app);
+
+    let app_cfg = AppConfig::new("ufm headless test")
+        .expect("valid title")
+        .size(128, 128);
+
+    let mut headless = HeadlessApp::builder(app_cfg, HeadlessConfig::cpu())
+        .on_start(move |host| app_start.borrow_mut().on_start(&host))
+        .on_stop(move |host| app_stop.borrow_mut().on_stop(&host))
+        .on_record(move |mut host| app_record.borrow_mut().on_record(&mut host))
+        .start(move |frame, input| app_build.borrow_mut().on_build(frame, input))
+        .expect("start headless app");
+
+    assert_eq!(headless.pixel_size(), (128, 128));
+    let pixels = headless.read_pixels().expect("read headless pixels");
+    let px = |x: u32, y: u32| -> [u8; 4] {
+        let off = ((y * 128 + x) * 4) as usize;
+        [
+            pixels[off],
+            pixels[off + 1],
+            pixels[off + 2],
+            pixels[off + 3],
+        ]
+    };
+    assert_eq!(px(4, 4), [0x10, 0x20, 0x30, 0xFF]);
+    assert_eq!(px(36, 36), [0xFF, 0xFF, 0xFF, 0xFF]);
+    assert_eq!(px(52, 36), [0xCC, 0xCC, 0xCC, 0xFF]);
+
+    // Pressing 'b' cycles transparency backing mode to ChecksDark
+    headless
+        .press_key(key::char('b'), 0)
+        .expect("press 'b' to cycle transparency");
+    assert_eq!(
+        app.borrow().config.transparency_grid,
+        TransparencyGrid::ChecksDark
+    );
+
+    // The console is anchored to the bottom and clears on empty submission.
+    headless.press_key(key::char(':'), 0).unwrap();
+    assert!(app.borrow().console.active);
+    let console_pixels = headless.read_pixels().unwrap();
+    let offset = (105 * 128 + 90) * 4;
+    assert_ne!(&console_pixels[offset..offset + 4], &px(90, 105));
+    headless.press_key(key::RETURN, 0).unwrap();
+    assert!(!app.borrow().console.active);
+    assert_eq!(
+        &headless.read_pixels().unwrap()[offset..offset + 4],
+        &px(90, 105)
+    );
+
+    // Pressing 'q' executes quit -> Application::quit() closes the headless session
+    assert!(!headless.is_closed());
+    headless
+        .press_key(key::char('q'), 0)
+        .expect("press 'q' to quit");
+    assert!(headless.is_closed());
 }

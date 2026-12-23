@@ -80,33 +80,29 @@ impl LoadedImage {
         }
     }
 
-    #[allow(dead_code)]
-    pub fn prev_frame(&mut self) {
-        if self.frames.len() > 1 {
-            if self.current_frame == 0 {
-                self.current_frame = self.frames.len() - 1;
-            } else {
-                self.current_frame -= 1;
-            }
-            self.frame_timer_ms = 0.0;
-        }
-    }
-
     /// Advance animation timer by `dt_ms`. Returns true if the frame changed.
     pub fn tick_animation(&mut self, dt_ms: f64) -> bool {
-        if self.frames.len() <= 1 {
+        if self.frames.len() <= 1 || !dt_ms.is_finite() || dt_ms <= 0.0 {
             return false;
         }
 
+        let start = self.current_frame;
         self.frame_timer_ms += dt_ms;
-        let cur_duration = self.current_frame_data().duration_ms.max(10) as f64;
-        if self.frame_timer_ms >= cur_duration {
-            self.frame_timer_ms -= cur_duration;
+        let mut cycle_ms = 0.0;
+        loop {
+            let duration = self.current_frame_data().duration_ms.max(10) as f64;
+            if self.frame_timer_ms < duration {
+                break;
+            }
+            self.frame_timer_ms -= duration;
             self.current_frame = (self.current_frame + 1) % self.frames.len();
-            true
-        } else {
-            false
+            cycle_ms += duration;
+            if self.current_frame == start {
+                // After a long suspension, skip whole loops without replaying them.
+                self.frame_timer_ms %= cycle_ms;
+            }
         }
+        self.current_frame != start
     }
 }
 
@@ -173,7 +169,10 @@ pub fn load_image_from_bytes(data: &[u8], hint_path: Option<&str>) -> Result<Loa
 
     // Check PPM / PGM / PBM / PAM
     if data.len() >= 2 && data[0] == b'P' && (b'1'..=b'7').contains(&data[1]) {
-        if let Some(ppm_img) = ppm::parse_pnm(data) {
+        if let Some(mut ppm_img) = ppm::parse_pnm(data) {
+            if data[1] == b'7' {
+                premultiply_rgba(&mut ppm_img.rgba);
+            }
             return Ok(LoadedImage {
                 width: ppm_img.width,
                 height: ppm_img.height,
@@ -281,8 +280,11 @@ pub fn load_image_from_bytes(data: &[u8], hint_path: Option<&str>) -> Result<Loa
         .unwrap_or_else(|_| "Unknown".to_string());
 
     let (width, height) = (dynamic_img.width(), dynamic_img.height());
-    let mut rgba = dynamic_img.to_rgba8().into_raw();
-    premultiply_rgba(&mut rgba);
+    let has_alpha = dynamic_img.color().has_alpha();
+    let mut rgba = dynamic_img.into_rgba8().into_raw();
+    if has_alpha {
+        premultiply_rgba(&mut rgba);
+    }
 
     Ok(LoadedImage {
         width,
@@ -339,6 +341,16 @@ mod tests {
         assert_eq!(img.width, 1);
         assert_eq!(img.height, 1);
         assert_eq!(&img.frames[0].rgba[0..4], &[0, 255, 0, 255]);
+    }
+
+    #[test]
+    fn test_load_pam_premultiplies_alpha() {
+        let pam_data =
+            b"P7\nWIDTH 1\nHEIGHT 1\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n\xFF\x00\x00\x80";
+        let img = load_image_from_bytes(pam_data, Some("alpha.pam")).expect("load pam");
+        assert_eq!(img.format_name, "PAM");
+        // Straight (255, 0, 0, 128) -> premultiplied (128, 0, 0, 128)
+        assert_eq!(&img.frames[0].rgba[0..4], &[128, 0, 0, 128]);
     }
 
     #[test]

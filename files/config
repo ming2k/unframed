@@ -24,7 +24,7 @@ transparency_grid = checks-light
 overlay = false
 
 # Overlay text template
-overlay_text = [${ufm_current_index}/${ufm_file_count}] [${ufm_width}x${ufm_height}] [${ufm_scale}%] $ufm_current_file [$ufm_scaling_mode]
+overlay_text = ${ufm_current_index}/${ufm_file_count}   ·   ${ufm_width}×${ufm_height}   ·   ${ufm_scale}%  $ufm_scaling_mode   ·   $ufm_current_file
 
 [aliases]
 # Define command aliases

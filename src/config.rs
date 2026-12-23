@@ -9,7 +9,7 @@ use crate::viewport::{ScalingMode, UpscalingMethod};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum BackgroundMode {
-    Solid(u32), // packed premultiplied ARGB color (optics_gfx_color)
+    Solid(u32), // packed straight sRGB ARGB color (optics_gfx_color, 0xAARRGGBB)
     Checks,
 }
 
@@ -74,7 +74,6 @@ pub struct Config {
     pub list_files_at_exit: bool,
     pub loop_input: bool,
     pub overlay_enabled: bool,
-    pub overlay_font: String,
     pub overlay_text: String,
     pub overlay_text_color: u32,
     pub overlay_bg_color: u32,
@@ -103,8 +102,7 @@ impl Default for Config {
             list_files_at_exit: false,
             loop_input: true,
             overlay_enabled: false,
-            overlay_font: "Monospace:24".to_string(),
-            overlay_text: "[${ufm_current_index}/${ufm_file_count}] [${ufm_width}x${ufm_height}] [${ufm_scale}%] $ufm_current_file [$ufm_scaling_mode]".to_string(),
+            overlay_text: "${ufm_current_index}/${ufm_file_count}   ·   ${ufm_width}×${ufm_height}   ·   ${ufm_scale}%  $ufm_scaling_mode   ·   $ufm_current_file".to_string(),
             overlay_text_color: 0xFFFFFFFF, // white
             overlay_bg_color: 0xC3000000,   // semi-transparent black
             overlay_position_bottom: false,
@@ -121,18 +119,31 @@ impl Default for Config {
     }
 }
 
-pub fn parse_hex_color(hex: &str, alpha: u8) -> Option<u32> {
+pub fn parse_hex_color(hex: &str, default_alpha: u8) -> Option<u32> {
     let clean = hex.trim().trim_start_matches('#');
-    if clean.len() != 6 || !clean.is_ascii() {
+    if !clean.is_ascii() {
         return None;
     }
-    let r = u8::from_str_radix(&clean[0..2], 16).ok()?;
-    let g = u8::from_str_radix(&clean[2..4], 16).ok()?;
-    let b = u8::from_str_radix(&clean[4..6], 16).ok()?;
-    Some(pack_premul_color(r, g, b, alpha))
+    match clean.len() {
+        6 => {
+            let r = u8::from_str_radix(&clean[0..2], 16).ok()?;
+            let g = u8::from_str_radix(&clean[2..4], 16).ok()?;
+            let b = u8::from_str_radix(&clean[4..6], 16).ok()?;
+            Some(pack_color(r, g, b, default_alpha))
+        }
+        8 => {
+            let a = u8::from_str_radix(&clean[0..2], 16).ok()?;
+            let r = u8::from_str_radix(&clean[2..4], 16).ok()?;
+            let g = u8::from_str_radix(&clean[4..6], 16).ok()?;
+            let b = u8::from_str_radix(&clean[6..8], 16).ok()?;
+            Some(pack_color(r, g, b, a))
+        }
+        _ => None,
+    }
 }
 
-pub fn pack_premul_color(r: u8, g: u8, b: u8, a: u8) -> u32 {
+/// Pack straight sRGB `(r, g, b, a)` channels into an `optics_gfx_color` (`0xAARRGGBB`).
+pub fn pack_color(r: u8, g: u8, b: u8, a: u8) -> u32 {
     optics_app::ui::Color::rgba(r, g, b, a).raw()
 }
 
@@ -256,9 +267,6 @@ impl Config {
             "overlay" => {
                 self.overlay_enabled = parse_bool(val).unwrap_or(self.overlay_enabled);
             }
-            "overlay_font" => {
-                self.overlay_font = val.to_string();
-            }
             "overlay_text" => {
                 self.overlay_text = val.to_string();
             }
@@ -267,7 +275,7 @@ impl Config {
                     self.overlay_text_color = c;
                 }
             }
-            "overlay_background_color" => {
+            "overlay_background_color" | "overlay_bg_color" => {
                 if let Some(c) = parse_hex_color(val, 200) {
                     self.overlay_bg_color = c;
                 }
@@ -276,7 +284,7 @@ impl Config {
                 self.overlay_position_bottom =
                     parse_bool(val).unwrap_or(self.overlay_position_bottom);
             }
-            "recursively" => {
+            "recursively" | "recursive_load" => {
                 self.recursive_load = parse_bool(val).unwrap_or(self.recursive_load);
             }
             "scaling_mode" => {
@@ -410,5 +418,22 @@ mod tests {
         assert_eq!(cfg.width, 1280);
         assert_eq!(cfg.height, 720);
         assert_eq!(cfg.slideshow_duration, 0.0);
+    }
+
+    #[test]
+    fn test_parse_hex_color_8_digit_and_option_aliases() {
+        assert_eq!(
+            parse_hex_color("80112233", 255),
+            Some(pack_color(0x11, 0x22, 0x33, 0x80))
+        );
+        assert_eq!(
+            parse_hex_color("#C3000000", 255),
+            Some(pack_color(0, 0, 0, 0xC3))
+        );
+
+        let mut cfg = Config::default();
+        cfg.parse_ini("[options]\noverlay_bg_color = 80102030\nrecursive_load = true\n");
+        assert_eq!(cfg.overlay_bg_color, pack_color(0x10, 0x20, 0x30, 0x80));
+        assert!(cfg.recursive_load);
     }
 }

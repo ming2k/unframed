@@ -46,7 +46,7 @@ The following variables are dynamically expanded in `overlay_text` and `title_te
 | `$ufm_slideshow_elapsed` | Elapsed seconds since last slideshow cycle | `2.3` |
 | `$ufm_pid` | Process ID of this instance | `12345` |
 
-Both `${VAR}` and `$VAR` notations are supported. Standard environment variables (e.g. `$USER`, `$HOME`) can also be included.
+Both `${VAR}` and `$VAR` notations are supported. Unknown `$` tokens and literal `$` characters inside filenames are preserved verbatim without recursive expansion.
 
 ---
 
