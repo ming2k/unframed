@@ -593,3 +593,163 @@ fn test_headless_app_full_lifecycle_scene_and_quit() {
         .expect("press 'q' to quit");
     assert!(headless.is_closed());
 }
+
+fn interaction_fixture() -> (App, optics_app::Ui) {
+    let mut config = Config::default();
+    config.parse_ini(include_str!("../files/config"));
+    config.width = 400;
+    config.height = 300;
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"/>"#;
+    let app = App::new(config, vec!["-".into()], Some(svg.to_vec()), vec![], vec![]);
+    (app, optics_app::Ui::headless().unwrap())
+}
+
+#[test]
+fn shipped_zoom_shortcuts_and_scroll_keep_their_anchors() {
+    use optics_app::ui::{key, mods, Input, MouseButton};
+
+    let (mut app, mut ui) = interaction_fixture();
+    let frame = || Input::new((400.0, 300.0), 1.0 / 60.0);
+    let mut build = |app: &mut App, input: &Input| {
+        ui.frame(input, |f| app.on_build(f, input));
+    };
+    app.gpu_needs_upload = false;
+    app.needs_redraw = false;
+    build(
+        &mut app,
+        frame().set_cursor(75.0, 62.0).set_scroll_pixels(5.0, 10.0),
+    );
+    let vp = &app.viewport;
+    assert!((vp.scale - 1.04_f64.powf(0.75)).abs() < 1e-10);
+    assert!(((75.0 - vp.x) / vp.scale - 75.0).abs() < 1e-10);
+    assert!(((62.0 - vp.y) / vp.scale - 62.0).abs() < 1e-10);
+    build(&mut app, &frame());
+    assert!(
+        app.needs_redraw,
+        "a skipped record must not lose the dirty flag"
+    );
+    assert!(
+        !app.gpu_needs_upload,
+        "input alone should not upload a texture"
+    );
+    build(
+        &mut app,
+        frame().set_cursor(75.0, 62.0).set_scroll(0.0, -0.25),
+    );
+    assert!((app.viewport.scale - 1.0).abs() < 1e-10);
+
+    let left = MouseButton::Left;
+    build(
+        &mut app,
+        frame()
+            .set_cursor(30.0, 25.0)
+            .set_mouse_pressed(left, true)
+            .set_mouse_down(left, true),
+    );
+    build(
+        &mut app,
+        frame()
+            .set_cursor(52.0, 60.0)
+            .set_mouse_released(left, true),
+    );
+    assert!((app.viewport.x - 22.0).abs() < 1e-10);
+    assert!((app.viewport.y - 35.0).abs() < 1e-10);
+    for (symbol, mask) in [('=', 0), ('=', mods::SHIFT), ('+', 0)] {
+        build(
+            &mut app,
+            frame()
+                .set_mods(mask)
+                .push_key(key::char(symbol), true, false),
+        );
+        let vp = &app.viewport;
+        assert!((vp.scale - 1.04).abs() < 1e-10);
+        assert!(((200.0 - vp.x) / vp.scale - 178.0).abs() < 1e-10);
+        assert!(((150.0 - vp.y) / vp.scale - 115.0).abs() < 1e-10);
+        build(&mut app, frame().push_key(key::char('-'), true, false));
+        assert!((app.viewport.scale - 1.0).abs() < 1e-10);
+    }
+}
+
+#[test]
+fn box_zoom_captures_modifier_and_cancels_on_resize_or_lost_button() {
+    use optics_app::ui::{mods, Input, MouseButton};
+
+    let (mut app, mut ui) = interaction_fixture();
+    let frame = || Input::new((400.0, 300.0), 1.0 / 60.0);
+    let mut build = |app: &mut App, input: &Input| {
+        ui.frame(input, |f| app.on_build(f, input));
+    };
+    let left = MouseButton::Left;
+    let mut press = frame();
+    press
+        .set_mods(mods::SHIFT)
+        .set_cursor(100.0, 75.0)
+        .set_mouse_pressed(left, true)
+        .set_mouse_down(left, true);
+    let mut release = frame();
+    release
+        .set_cursor(200.0, 150.0)
+        .set_mouse_released(left, true);
+    build(&mut app, &press);
+    build(
+        &mut app,
+        frame()
+            .set_cursor(160.0, 120.0)
+            .set_mouse_down(left, true)
+            .set_scroll(0.0, 1.0),
+    );
+    build(&mut app, &release);
+    assert_eq!(
+        (app.viewport.scale, app.viewport.x, app.viewport.y),
+        (4.0, -400.0, -300.0)
+    );
+    app.execute_command("reset; zoom zone 100 75 200 150");
+    assert_eq!(
+        (app.viewport.scale, app.viewport.x, app.viewport.y),
+        (4.0, -400.0, -300.0)
+    );
+    app.execute_command("reset");
+    for interrupt in [frame(), Input::new((800.0, 600.0), 1.0 / 60.0)] {
+        build(&mut app, &press);
+        build(&mut app, &interrupt);
+        build(&mut app, &release);
+        assert_eq!(app.viewport.scale, 1.0);
+        assert!(!app.viewport.locked);
+    }
+}
+
+#[test]
+fn rotated_svg_uses_physical_resolution_without_changing_intrinsic_metrics() {
+    use optics_app::{Config as HostConfig, HeadlessApp, HeadlessConfig};
+    use std::cell::RefCell;
+
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 8"/>"#;
+    let app = RefCell::new(App::new(
+        Config::default(),
+        vec!["-".into()],
+        Some(svg.to_vec()),
+        vec!["rotate by 90".into()],
+        vec![],
+    ));
+    let host = HostConfig::new("ufm scale test").unwrap().size(64, 128);
+    let mut window = HeadlessApp::builder(host, HeadlessConfig::cpu())
+        .on_start(|host| app.borrow_mut().on_start(&host))
+        .on_stop(|host| app.borrow_mut().on_stop(&host))
+        .on_record(|mut host| app.borrow_mut().on_record(&mut host))
+        .start(|frame, input| app.borrow_mut().on_build(frame, input))
+        .unwrap();
+    for scale in [1.0, 2.0, 1.0] {
+        window.set_scale(scale).unwrap();
+        window.step(1.0 / 60.0).unwrap();
+        let app = app.borrow();
+        assert_eq!(app.viewport.scale, 8.0);
+        assert_eq!(
+            app.format_overlay_text("$ufm_width×$ufm_height $ufm_scale%"),
+            "16×8 800%"
+        );
+        let (w, h, _) = app.current_image.as_ref().unwrap().raster();
+        assert_eq!((w, h), (128 * scale as u32, 64 * scale as u32));
+        assert!(!app.needs_redraw);
+    }
+    window.request_close().unwrap();
+}

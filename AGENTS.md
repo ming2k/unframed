@@ -9,7 +9,7 @@ This document specifies the operational guardrails, mental model, and invariant 
 - **Prohibited Git Commands**: NEVER execute destructive commands such as `git reset --hard` (unless explicitly instructed), `git branch -D`, or force pushes.
 - **Process Termination**: Any spawned processes (testing loops, benchmarks) MUST be finite and self-terminating. Never leave hanging IPC daemon loops.
 - **Strict Verification Gate**: Always verify code changes with `cargo clippy --all-targets -- -D warnings`, `cargo fmt --all -- --check`, and `cargo test --all-targets` before declaring any task complete.
-- **Dual-Worktree Hygiene**: Never commit `.cargo/config.toml` or a locally patched `Cargo.lock` onto `main`. See [`docs/dev/local-worktree.md`](docs/dev/local-worktree.md).
+- **Dual-Worktree Hygiene**: Never commit `.cargo/config.toml` or a locally patched `Cargo.lock` onto `main`. See [`docs/dev/guides/local-worktree.md`](docs/dev/guides/local-worktree.md).
 
 ---
 
@@ -59,7 +59,7 @@ See [`docs/dev/standards/invariants.md`](docs/dev/standards/invariants.md) for t
 
 ## 4. Documentation Standards
 
-All repository documentation adheres to the **Diátaxis framework** (see [`docs/dev/standards/taxonomy.md`](docs/dev/standards/taxonomy.md)):
+All repository documentation adheres to the **Diátaxis framework** (see [`docs/dev/standards/documentation.md`](docs/dev/standards/documentation.md)):
 - `docs/tutorials/`: Learning-oriented guides for new users.
 - `docs/how-to/`: Task-oriented guides solving specific problems.
 - `docs/reference/`: Information-oriented technical descriptions (CLI, commands, config, formats, IPC).

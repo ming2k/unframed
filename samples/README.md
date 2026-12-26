@@ -29,4 +29,4 @@ cargo run -- -d -t 2 samples
 | `08_netpbm_p7_alpha.pam` | Netpbm P7 | 64×64 | Binary PAM decoder with RGBA alpha channel |
 | `09_webp_transparency.webp` | WebP (RGBA) | 400×300 | Lossless WebP decoding with alpha transparency |
 
-For full build, run, IPC testing, and troubleshooting instructions, see [`docs/dev/build-and-run.md`](../docs/dev/build-and-run.md).
+For full build, run, IPC testing, and troubleshooting instructions, see [`docs/dev/guides/build-and-run.md`](../docs/dev/guides/build-and-run.md).

@@ -1,16 +1,8 @@
-# Architectural Decision Records (ADR) Standards
+# Architecture decision records
 
-This document establishes the qualification criteria, lifecycle progression, frontmatter schema, and canonical template for Architectural Decision Records (ADRs) in Unframed.
+## 1. Scope
 
----
-
-## 1. Intent & Qualification (The 3-Question Test)
-
-To prevent ADR inflation and maintain a high-signal registry, author an ADR only if a proposal meets **at least two** of these criteria:
-
-1. **High Reversal Cost**: Would reversing this decision require multi-week refactoring or breaking migration paths?
-2. **Cross-Boundary Blast Radius**: Does it alter subsystem boundaries, public API protocols, data layouts, or non-functional SLAs (latency, memory footprint, driver compatibility)?
-3. **Generates Binding Red-Lines**: Does it establish hard structural boundaries that developers and AI assistants must follow?
+Apply the [project decision criteria](../../governance.md#decisions). This standard defines the local record format and lifecycle.
 
 ### Anti-Patterns to Reject
 - **The Triviality Smear**: Authoring ADRs for routine implementation choices (e.g., choosing a helper variable or tweaking a default timeout).

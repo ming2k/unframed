@@ -44,7 +44,7 @@ the working tree, `.cargo/config.toml`, `Cargo.lock`, and `target/`.
 | **`Cargo.toml`** | Identical across both branches (`git` tag + `features = ["static"]`) | Same |
 | **Rust bindings** | Tagged `ming2k/optics` Git source | Sibling `../optics/crates/*` via `[patch]` |
 | **`Cargo.lock`** | Canonical, tagged, committed | Worktree-local, never committed |
-| **Cargo config** | `.cargo/config.toml` absent | Copied from [`.cargo/optics-local.toml`](../../.cargo/optics-local.toml) |
+| **Cargo config** | `.cargo/config.toml` absent | Copied from [`.cargo/optics-local.toml`](../../../.cargo/optics-local.toml) |
 | **Native linkage** | Static `liboptics_*.a` archives (default `static` feature) | Shared `../optics/build/` via `[env] OPTICS_DYNAMIC = "1"` + `rpath` |
 | **Target cache** | Primary `target/` | Worktree-local `target/` |
 
@@ -85,7 +85,7 @@ projects/
    cp .cargo/optics-local.toml .cargo/config.toml
    git config core.hooksPath .githooks
    ```
-   [`.cargo/optics-local.toml`](../../.cargo/optics-local.toml) redirects all
+   [`.cargo/optics-local.toml`](../../../.cargo/optics-local.toml) redirects all
    Optics crates (`optics-app{,-sys}`, `optics-window{,-sys}`, `optics-ui{,-sys}`,
    `optics-gfx{,-sys}`, and `optics-build`) to `../optics/crates/*` and sets
    `OPTICS_SOURCE_DIR`, `OPTICS_BUILD_DIR`, and `OPTICS_DYNAMIC = "1"`.
@@ -122,7 +122,7 @@ OPTICS_DYNAMIC=0 cargo build
 ```
 
 Leave the locally patched `Cargo.lock` unstaged when committing on `local`. Never
-bypass the hook with `--no-verify` — [`.githooks/pre-commit`](../../.githooks/pre-commit)
+bypass the hook with `--no-verify` — [`.githooks/pre-commit`](../../../.githooks/pre-commit)
 is strictly read-only and refuses commits that stage `Cargo.lock` or
 `.cargo/config.toml`.
 
@@ -176,12 +176,6 @@ Adopt Optics vX.Y.Z."
 git push origin main
 ```
 
-For production installation from `main`, run [`scripts/install.sh`](../../scripts/install.sh):
-it compiles release static archives in `../optics/build-static-release`, builds
-release binaries with `OPTICS_STATIC=1` and `--locked`, and runs `readelf`
-checks to reject any shared Optics dependency or non-system `RPATH` before
-installing.
-
 ### 3. Reset `local` onto `main`
 
 Because `local`'s changes now live inside the squash commit on `main`, reset
@@ -215,7 +209,7 @@ Then resynchronize `unframed-local` with `git reset --hard main && cargo check`.
 
 ## Git Hook Guard & Maintenance
 
-[`.githooks/pre-commit`](../../.githooks/pre-commit) is strictly read-only and
+[`.githooks/pre-commit`](../../../.githooks/pre-commit) is strictly read-only and
 switches behavior based on whether `.cargo/config.toml` contains
 `[patch."https://github.com/ming2k/optics"]`:
 

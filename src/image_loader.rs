@@ -62,9 +62,45 @@ pub struct LoadedImage {
     pub path: Option<String>,
     pub file_size: u64,
     pub modified: Option<SystemTime>,
+    svg: Option<Box<svg::SvgDocument>>,
 }
 
 impl LoadedImage {
+    pub fn is_svg(&self) -> bool {
+        self.svg.is_some()
+    }
+
+    /// Refresh the visible SVG region in zoomed image-local coordinates.
+    /// Returns true only when a new texture upload is required.
+    pub fn prepare_svg(
+        &mut self,
+        zoom: f64,
+        device_scale: f32,
+        local_aabb: (f32, f32, f32, f32),
+    ) -> bool {
+        self.svg
+            .as_mut()
+            .is_some_and(|doc| doc.prepare(zoom, device_scale, local_aabb))
+    }
+
+    /// Resolution and premultiplied pixels of the current texture.
+    pub fn raster(&self) -> (u32, u32, &[u8]) {
+        self.svg
+            .as_ref()
+            .and_then(|doc| doc.raster())
+            .unwrap_or_else(|| (self.width, self.height, &self.current_frame_data().rgba))
+    }
+
+    /// Destination of the current texture in zoomed image-local coordinates.
+    pub fn raster_rect(&self, zoom: f64) -> (f32, f32, f32, f32) {
+        let w = (f64::from(self.width) * zoom) as f32;
+        let h = (f64::from(self.height) * zoom) as f32;
+        self.svg
+            .as_ref()
+            .and_then(|doc| doc.raster_rect(w, h))
+            .unwrap_or((0.0, 0.0, w, h))
+    }
+
     pub fn current_frame_data(&self) -> &FrameData {
         &self.frames[self.current_frame % self.frames.len()]
     }
@@ -149,7 +185,9 @@ pub fn load_image_from_bytes(data: &[u8], hint_path: Option<&str>) -> Result<Loa
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("svg") || e.eq_ignore_ascii_case("svgz"));
     if is_svg_path || svg::is_svg(data) {
-        if let Some(svg_img) = svg::render_svg(data, None) {
+        if let Some((doc, svg_img)) =
+            svg::SvgDocument::parse(data).and_then(|doc| doc.render(None).map(|img| (doc, img)))
+        {
             return Ok(LoadedImage {
                 width: svg_img.width,
                 height: svg_img.height,
@@ -163,6 +201,7 @@ pub fn load_image_from_bytes(data: &[u8], hint_path: Option<&str>) -> Result<Loa
                 path: hint_path.map(|s| s.to_string()),
                 file_size: data.len() as u64,
                 modified: None,
+                svg: Some(Box::new(doc)),
             });
         }
     }
@@ -193,6 +232,7 @@ pub fn load_image_from_bytes(data: &[u8], hint_path: Option<&str>) -> Result<Loa
                 path: hint_path.map(|s| s.to_string()),
                 file_size: data.len() as u64,
                 modified: None,
+                svg: None,
             });
         }
     }
@@ -227,6 +267,7 @@ pub fn load_image_from_bytes(data: &[u8], hint_path: Option<&str>) -> Result<Loa
                         path: hint_path.map(|s| s.to_string()),
                         file_size: data.len() as u64,
                         modified: None,
+                        svg: None,
                     });
                 }
             }
@@ -264,6 +305,7 @@ pub fn load_image_from_bytes(data: &[u8], hint_path: Option<&str>) -> Result<Loa
                             path: hint_path.map(|s| s.to_string()),
                             file_size: data.len() as u64,
                             modified: None,
+                            svg: None,
                         });
                     }
                 }
@@ -299,6 +341,7 @@ pub fn load_image_from_bytes(data: &[u8], hint_path: Option<&str>) -> Result<Loa
         path: hint_path.map(|s| s.to_string()),
         file_size: data.len() as u64,
         modified: None,
+        svg: None,
     })
 }
 
@@ -335,12 +378,80 @@ mod tests {
     }
 
     #[test]
+    fn svg_hidpi_preserves_intrinsic_size_and_resolves_subpixel_detail() {
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="2" height="1">
+            <rect x="0.25" width="0.25" height="1" fill="red" opacity="0.5"/>
+        </svg>"#;
+        let mut img = load_image_from_bytes(svg, None).unwrap();
+        let bounds = (0.0, 0.0, 8.0, 4.0);
+        assert!(img.is_svg());
+        assert!(img.prepare_svg(4.0, 1.0, bounds));
+        assert_eq!(img.raster().0, 8);
+        assert!(img.prepare_svg(4.0, 2.0, bounds));
+        assert_eq!(img.raster_rect(4.0), bounds);
+        let (w, h, rgba) = img.raster();
+        assert_eq!((w, h), (16, 8));
+        // The narrow stripe covers exactly two device pixels. The alpha
+        // is already premultiplied and the adjacent pixels remain clear.
+        assert_eq!(&rgba[..8], &[0; 8]);
+        assert_eq!(&rgba[8..16], &[128, 0, 0, 128, 128, 0, 0, 128]);
+        assert_eq!(&rgba[16..20], &[0; 4]);
+        assert_eq!((img.width, img.height), (2, 1));
+        assert_eq!(img.current_frame_data().rgba.len(), 8);
+        assert!(img.prepare_svg(1.0, 1.0, bounds));
+        assert!(!img.prepare_svg(1.0, 1.0, bounds));
+        assert_eq!(img.raster().2, img.current_frame_data().rgba);
+    }
+
+    #[test]
+    fn svg_deep_zoom_clips_and_reuses_visible_detail() {
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+            <rect x="256" y="256" width="1" height="1" fill="blue"/>
+        </svg>"#;
+        let mut img = load_image_from_bytes(svg, None).unwrap();
+        let bounds = (32768.0, 32768.0, 32896.0, 32896.0);
+        // The virtual 131072-square image would exceed both decoder limits.
+        assert!(img.prepare_svg(128.0, 2.0, bounds));
+        let (x, y, w, h) = img.raster_rect(128.0);
+        assert!(x < bounds.0 && y < bounds.1);
+        assert!(x + w >= bounds.2 && y + h >= bounds.3);
+        let (width, height, rgba) = img.raster();
+        assert!(width <= 512 && height <= 512);
+        let offset =
+            (((bounds.1 - y) * 2.0) as u32 * width + ((bounds.0 - x) * 2.0) as u32) as usize * 4;
+        assert_eq!(&rgba[offset - 4..offset + 4], &[0, 0, 0, 0, 0, 0, 255, 255]);
+        assert!(!img.prepare_svg(128.0, 2.0, bounds));
+        assert!(!img.prepare_svg(128.0, 2.0, (32800.0, 32768.0, 32928.0, 32896.0)));
+        assert!(img.prepare_svg(128.0, 2.0, (0.0, 0.0, 128.0, 128.0)));
+        assert!(img.raster().2.iter().all(|&v| v == 0));
+    }
+
+    #[test]
+    fn svg_fractional_zoom_reuses_resolution_but_updates_draw_size() {
+        let mut img = load_image_from_bytes(
+            br#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="20"/>"#,
+            None,
+        )
+        .unwrap();
+        let bounds = (-30.0, -30.0, 200.0, 200.0);
+        assert!(img.prepare_svg(1.01, 1.0, bounds));
+        assert!(!img.prepare_svg(1.1, 1.0, bounds));
+        assert!(img.raster().0 >= 36);
+        assert_eq!(img.raster_rect(1.1), (0.0, 0.0, 35.2, 22.0));
+        assert!(!img.prepare_svg(f64::NAN, 1.0, bounds));
+        assert!(!img.prepare_svg(2.0, 1.0, (-20.0, -20.0, -10.0, -10.0)));
+    }
+
+    #[test]
     fn test_load_ppm_bytes() {
         let ppm_data = b"P6\n1 1\n255\n\x00\xFF\x00";
-        let img = load_image_from_bytes(ppm_data, None).expect("load ppm");
+        let mut img = load_image_from_bytes(ppm_data, None).expect("load ppm");
         assert_eq!(img.width, 1);
         assert_eq!(img.height, 1);
         assert_eq!(&img.frames[0].rgba[0..4], &[0, 255, 0, 255]);
+        assert!(!img.prepare_svg(3.0, 2.0, (0.0, 0.0, 3.0, 3.0)));
+        assert_eq!(img.raster(), (1, 1, img.frames[0].rgba.as_slice()));
+        assert_eq!(img.raster_rect(3.0), (0.0, 0.0, 3.0, 3.0));
     }
 
     #[test]

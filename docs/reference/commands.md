@@ -25,14 +25,15 @@ Commands can be typed interactively after pressing `:`, triggered by keybindings
 | `prev` | `[offset]` | Step backward in playlist by offset items (default: 1). Aliased to `p`. |
 | `goto` | `<index>` | Jump to 1-based index (1 = first, -1 = last). Aliased to `g`. |
 | `open` | `[-r] <paths...>`| Append image paths or directories to playlist. Aliased to `o`. |
-| `zoom` | `<amount\|actual>`| Zoom by logarithmic step (`pow(1.04, amount)`) or reset to 100% with `actual`. Aliased to `z`. |
+| `zoom` | `<amount\|actual>`| Zoom about the window center by `pow(1.04, amount)` or reset to 100% with `actual`. Aliased to `z`. |
+| `zoom` | `zone <x0> <y0> <x1> <y1>` | Fit the region between opposite corners to the window, preserving aspect ratio. Coordinates are logical pixels from the window’s top left. Regions are clipped to the window. Both sides must span at least 4 pixels and the region must intersect the image. |
 | `pan` | `<dx> <dy>` | Translate image viewport by `dx` and `dy` pixels. |
 | `center`| | Re-center image within current viewport geometry. Aliased to `c`. |
 | `reset` | | Reset pan offset, rotation, and zoom back to default mode. Aliased to `r`. |
 | `rotate`| `<to\|by> <deg>`| Rotate clockwise by degrees (`by`) or set absolute rotation (`to`). |
 | `flip` | `<horizontal\|vertical>` | Mirror image across vertical or horizontal axis. |
 | `scaling`| `<none\|shrink\|full\|crop\|next>` | Set viewport scaling mode or cycle to next. Aliased to `s`. |
-| `upscaling`| `<linear\|nearest_neighbour\|next>` | Set sampling filter or toggle between smooth and pixelated. Aliased to `S`. |
+| `upscaling`| `<linear\|nearest_neighbour\|next>` | Set the bitmap sampling filter or toggle between smooth and pixelated. Aliased to `S`. |
 | `fullscreen`| | Toggle Wayland window fullscreen state. Aliased to `f`. |
 | `overlay`| | Toggle visibility of OSD metrics banner. Aliased to `d`. |
 | `slideshow`| `<+amount\|-amount\|duration>` | Adjust slideshow timer or set interval directly. Aliased to `ss`. |

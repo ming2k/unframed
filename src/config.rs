@@ -202,8 +202,15 @@ impl Config {
                 continue;
             };
 
-            let key = key.trim();
-            let val = val.trim();
+            // In the bundled bindings, the first '=' in '= = zoom 1' is the key.
+            let (key, val) = if section == "binds" && key.is_empty() {
+                let Some(command) = val.trim_start().strip_prefix('=') else {
+                    continue;
+                };
+                ("=", command.trim())
+            } else {
+                (key.trim(), val.trim())
+            };
 
             match section {
                 "options" => self.parse_option(key, val),

@@ -23,7 +23,9 @@ Rendering an image requires projecting pixels from local texture memory to the W
 
 ## 2. Scaling Modes
 
-When an image is loaded or the window is resized, the base scale factor $S$ is computed according to the active `ScalingMode`:
+The formulas below describe an unrotated image. After rotation, fit and shrink use the projected dimensions of the image. Crop projects the window onto the image axes so even the corners remain covered.
+
+Automatic scaling follows window size changes. After manual zoom or pan, resizing preserves the scale and the image point under the window center, subject to keeping the image visible.
 
 ### 2.1 `None` (Actual Size)
 Preserves 1:1 pixel mapping:
@@ -69,7 +71,9 @@ Let $(C_x, C_y)$ represent the cursor coordinates in Window Space. Let $(P_x, P_
    $$P_{x,\text{new}} = C_x - \left(\frac{C_x - P_x}{S_{\text{old}}}\right) \cdot S_{\text{new}}$$
    $$P_{y,\text{new}} = C_y - \left(\frac{C_y - P_y}{S_{\text{old}}}\right) \cdot S_{\text{new}}$$
 
-By updating the pan offset using this exact delta, the visual anchor under the mouse cursor never jumps or drifts during continuous zooming.
+When the pointer is over the background, the nearest point on the image edge serves as the anchor. This keeps small images within reach. Keyboard zoom uses the window center even after panning.
+
+A wheel notch corresponds to three logarithmic zoom steps, or a factor of $1.04^3$. The viewer treats 40 logical pixels of vertical touchpad motion as one notch and preserves fractional steps. It records the pointer position at each scroll event so later motion in the same frame cannot move the anchor.
 
 ---
 
@@ -82,4 +86,4 @@ When projecting scaled pixels to the framebuffer, Vulkan utilizes texture sample
 - **`NearestNeighbour` (Point Sampling)**:
   Selects the single texel whose center is closest to the sample point. This preserves strict, hard pixel borders with zero blurring, making it the preferred sampler for pixel art, icon design, and retro game textures.
 
-Unframed allows instantaneous runtime toggling between these samplers via `Shift+S` without re-uploading texture data.
+For bitmaps, `Shift+S` switches samplers without re-uploading texture data. SVGs use linear sampling of a [cached display-resolution raster](../reference/format-support.md#2-vector-graphics-svg).

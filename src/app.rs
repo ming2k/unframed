@@ -10,7 +10,7 @@ use optics_app::gfx::{
     sys as gfx_sys, AddressMode, Device, Encoder, Error as GfxError, Filter, Format, Image,
     Sampler, SamplerDesc,
 };
-use optics_app::ui::{key, mods, CanvasDrag, Color, MouseButton, TextSpan};
+use optics_app::ui::{key, mods, Color, TextSpan};
 use optics_app::window::{self, dnd::DndAction};
 use optics_app::{Application, Frame, Input, RecordHost, StartHost, StopHost};
 
@@ -21,6 +21,7 @@ use crate::console::Console;
 use crate::image_loader::{load_image_from_bytes, load_image_from_path, LoadedImage};
 use crate::ipc::IpcServer;
 use crate::navigator::Navigator;
+use crate::pointer::Pointer;
 use crate::viewport::{ScalingMode, UpscalingMethod, Viewport, ZoomSource};
 
 /// Device-backed GPU resources managed strictly within the Optics
@@ -68,33 +69,24 @@ impl GpuResources {
         })
     }
 
-    fn upload_image(&mut self, img: &LoadedImage) -> bool {
-        let frame_data = img.current_frame_data();
+    fn upload_image(&mut self, img: &LoadedImage) {
+        let (width, height, pixels) = img.raster();
         if let Some(gpu_img) = &self.image {
-            if self.image_dims == (img.width, img.height)
-                && gpu_img
-                    .update_region(0, 0, img.width, img.height, &frame_data.rgba)
-                    .is_ok()
+            if self.image_dims == (width, height)
+                && gpu_img.update_region(0, 0, width, height, pixels).is_ok()
             {
-                return true;
+                return;
             }
         }
 
-        match Image::from_bytes(
-            &self.device,
-            img.width,
-            img.height,
-            Format::Rgba8Unorm,
-            &frame_data.rgba,
-        ) {
+        match Image::from_bytes(&self.device, width, height, Format::Rgba8Unorm, pixels) {
             Ok(gpu_img) => {
                 self.image = Some(gpu_img);
-                self.image_dims = (img.width, img.height);
-                true
+                self.image_dims = (width, height);
             }
             Err(e) => {
+                self.clear_image();
                 eprintln!("Failed to create GPU image: {e}");
-                false
             }
         }
     }
@@ -223,6 +215,33 @@ fn draw_checkerboard(
     }
 }
 
+struct ImagePlacement {
+    size: (f32, f32),
+    center: (f32, f32),
+    visible: (f32, f32, f32, f32),
+}
+
+impl ImagePlacement {
+    fn new(vp: &Viewport, img: &LoadedImage) -> Self {
+        let w = img.width as f64 * vp.scale;
+        let h = img.height as f64 * vp.scale;
+        let size = (w as f32, h as f32);
+        let center = ((vp.x + w * 0.5) as f32, (vp.y + h * 0.5) as f32);
+        let visible = compute_local_viewport_aabb(
+            (vp.buffer_width as f32, vp.buffer_height as f32),
+            center,
+            size,
+            vp.rotation,
+            vp.mirrored,
+        );
+        Self {
+            size,
+            center,
+            visible,
+        }
+    }
+}
+
 /// Compute the visible Axis-Aligned Bounding Box (AABB) of the screen viewport
 /// in the image's local coordinate system after inverse transformation.
 fn compute_local_viewport_aabb(
@@ -310,7 +329,8 @@ pub struct App {
     pub last_frame_time: Instant,
     pub last_file_poll: Instant,
 
-    pub canvas_drag: CanvasDrag,
+    pointer: Pointer,
+    device_scale: f32,
     pub should_quit: bool,
     pub stdin_data: Option<Vec<u8>>,
     pub initial_command_run: bool,
@@ -380,7 +400,8 @@ impl App {
             last_frame_time: Instant::now(),
             last_file_poll: Instant::now(),
 
-            canvas_drag: CanvasDrag::default(),
+            pointer: Pointer::default(),
+            device_scale: 1.0,
             should_quit: false,
             stdin_data,
             initial_command_run: false,
@@ -393,6 +414,7 @@ impl App {
     }
 
     pub fn reload_current_image(&mut self) {
+        self.pointer.cancel();
         while let Some(path) = self.navigator.selection() {
             let result = if path == "-" {
                 self.stdin_data
@@ -469,6 +491,14 @@ impl App {
         self.needs_redraw = true;
 
         let args = &words[1..];
+        if self.pointer.selection().is_some()
+            && matches!(
+                first.as_str(),
+                "zoom" | "pan" | "rotate" | "flip" | "center" | "reset" | "scaling"
+            )
+        {
+            self.pointer.cancel();
+        }
         match first.as_str() {
             "quit" => self.quit(),
             "close" => {
@@ -499,15 +529,27 @@ impl App {
                     self.goto_image(idx);
                 }
             }
-            "zoom" => {
-                if let Some(arg) = args.first() {
-                    if arg.eq_ignore_ascii_case("actual") {
-                        self.zoom_actual();
-                    } else if let Ok(amount) = arg.parse::<f64>() {
+            "zoom" => match args {
+                [mode, x0, y0, x1, y1] if mode.eq_ignore_ascii_case("zone") => {
+                    if let (Some(img), Ok(x0), Ok(y0), Ok(x1), Ok(y1)) = (
+                        &self.current_image,
+                        x0.parse(),
+                        y0.parse(),
+                        x1.parse(),
+                        y1.parse(),
+                    ) {
+                        self.viewport
+                            .zoom_to_rect((x0, y0), (x1, y1), img.width, img.height);
+                    }
+                }
+                [arg] if arg.eq_ignore_ascii_case("actual") => self.zoom_actual(),
+                [arg] => {
+                    if let Ok(amount) = arg.parse::<f64>() {
                         self.zoom(amount);
                     }
                 }
-            }
+                _ => {}
+            },
             "pan" => {
                 if args.len() >= 2 {
                     if let (Ok(dx), Ok(dy)) = (args[0].parse::<f64>(), args[1].parse::<f64>()) {
@@ -641,14 +683,9 @@ impl App {
             return true;
         };
         match GpuResources::new(device) {
-            Ok(mut gpu) => {
-                if self.gpu_needs_upload {
-                    if let Some(img) = &self.current_image {
-                        if gpu.upload_image(img) {
-                            self.gpu_needs_upload = false;
-                        }
-                    }
-                }
+            Ok(gpu) => {
+                // Defer the first upload until the actual surface size and scale are known.
+                self.gpu_needs_upload = self.current_image.is_some();
                 self.gpu = Some(gpu);
                 true
             }
@@ -665,10 +702,43 @@ impl App {
         self.gpu = None;
     }
 
+    /// Observe the pointer edges that would otherwise merge into a single frame.
+    ///
+    /// # Safety
+    /// Pass a live Optics window event whose payload matches its type tag.
+    pub unsafe fn on_event(&mut self, event: &window::sys::optics_window_event) -> bool {
+        // SAFETY: the caller guarantees the event has the matching payload.
+        unsafe { self.pointer.observe(event) };
+        true
+    }
+
     pub fn on_build(&mut self, frame: &mut Frame<'_>, input: &Input) {
         if self.should_quit {
             Application::quit();
             return;
+        }
+
+        let (win_w_f, win_h_f) = input.display_size();
+        let win_w = win_w_f as f64;
+        let win_h = win_h_f as f64;
+        if win_w > 0.0 && win_h > 0.0 {
+            let size_changed = (win_w - self.viewport.buffer_width).abs() > 1e-3
+                || (win_h - self.viewport.buffer_height).abs() > 1e-3;
+            if size_changed {
+                let (img_w, img_h) = self
+                    .current_image
+                    .as_ref()
+                    .map(|img| (img.width, img.height))
+                    .unwrap_or((0, 0));
+                self.pointer.cancel();
+                self.viewport.set_window_size(win_w, win_h, img_w, img_h);
+                self.needs_redraw = true;
+            }
+        }
+
+        if self.device_scale != frame.scale() {
+            self.device_scale = frame.scale();
+            self.needs_redraw = true;
         }
 
         if !self.initial_command_run {
@@ -691,59 +761,9 @@ impl App {
             self.execute_command(&cmd);
         }
 
-        let (cur_x_f, cur_y_f) = input.cursor();
-        let cur_x = cur_x_f as f64;
-        let cur_y = cur_y_f as f64;
         let committed_text = input.text();
         let mods_mask = input.mods();
-
-        let (win_w_f, win_h_f) = input.display_size();
-        let win_w = win_w_f as f64;
-        let win_h = win_h_f as f64;
-        if win_w > 0.0 && win_h > 0.0 {
-            let size_changed = (win_w - self.viewport.buffer_width).abs() > 1e-3
-                || (win_h - self.viewport.buffer_height).abs() > 1e-3;
-            if size_changed {
-                let (img_w, img_h) = self
-                    .current_image
-                    .as_ref()
-                    .map(|img| (img.width, img.height))
-                    .unwrap_or((0, 0));
-                self.viewport.set_window_size(win_w, win_h, img_w, img_h);
-                self.needs_redraw = true;
-            }
-        }
-
-        // Mouse drag panning
-        if let Some((_, (dx, dy))) = self.canvas_drag.update(input, true, &[MouseButton::Left]) {
-            if dx != 0.0 || dy != 0.0 {
-                if let Some(img) = &self.current_image {
-                    self.viewport
-                        .move_by(dx as f64, dy as f64, img.width, img.height);
-                    self.needs_redraw = true;
-                }
-            }
-        }
-
-        // Mouse wheel (discrete notches) and Wayland touchpad (continuous pixels, 40 px/notch per ADR-0036)
-        const SCROLL_PIXELS_PER_NOTCH: f32 = 40.0;
-        let (_, scroll_y) = input.scroll();
-        let (_, scroll_px_y) = input.scroll_pixels();
-        let scroll_notches = scroll_y + scroll_px_y / SCROLL_PIXELS_PER_NOTCH;
-        if scroll_notches != 0.0 {
-            let (img_w, img_h) = self
-                .current_image
-                .as_ref()
-                .map(|img| (img.width, img.height))
-                .unwrap_or((0, 0));
-            if img_w > 0 && img_h > 0 {
-                let amount = (scroll_notches as f64) * 1.5;
-                self.viewport
-                    .zoom(amount, ZoomSource::Mouse, cur_x, cur_y, img_w, img_h);
-                self.needs_redraw = true;
-            }
-        }
-
+        let mut block_pointer = self.console.active;
         // Process keyboard inputs
         let mut console_just_activated = false;
         for k in input.pressed_keys() {
@@ -808,8 +828,16 @@ impl App {
                     _ => {}
                 }
             } else {
+                if k.key == key::ESCAPE {
+                    block_pointer = true;
+                    if self.pointer.cancel() {
+                        self.needs_redraw = true;
+                        continue;
+                    }
+                }
+
                 // Check if triggering console with ':'
-                let is_colon = committed_text.contains(':')
+                let is_colon = committed_text.starts_with(':')
                     || k.key == key::char(':')
                     || (k.key == key::char(';') && (mods_mask & mods::SHIFT) != 0);
 
@@ -833,6 +861,26 @@ impl App {
                     }
                 }
             }
+        }
+
+        if !self.console.active
+            && committed_text.starts_with(':')
+            && input.pressed_keys().next().is_none()
+        {
+            self.console.activate();
+            console_just_activated = true;
+            self.needs_redraw = true;
+        }
+
+        if block_pointer || self.console.active || console_just_activated {
+            self.binds.cancel_pending();
+            self.needs_redraw |= self.pointer.cancel();
+        } else if let Some(img) = &self.current_image {
+            self.needs_redraw |=
+                self.pointer
+                    .update(input, &mut self.viewport, (img.width, img.height));
+        } else {
+            self.pointer.cancel();
         }
 
         // A single IME commit may include both the opening colon and the command.
@@ -930,24 +978,15 @@ impl App {
             next_wake_ms = Some(next_wake_ms.map_or(remaining_ms, |m| m.min(remaining_ms)));
         }
 
-        // Power-efficient frame pacing:
-        // - Only record & present when visual state actually changed.
-        // - Otherwise declare the host canvas static (0% GPU work) and arm a
-        //   one-shot deadline wake for animations / slideshows.
-        if self.needs_redraw || self.gpu_needs_upload {
-            self.needs_redraw = false;
-            if let Some(ms) = next_wake_ms {
-                if ms <= 16 {
-                    Application::request_frame();
-                } else {
-                    window::schedule_wake_ms(ms);
-                }
-            }
+        // A build may be coalesced while a Wayland frame callback is pending.
+        // Only on_record acknowledges that the latest view reached the encoder.
+        if self.needs_redraw || (self.gpu.is_some() && self.gpu_needs_upload) {
+            Application::request_frame();
         } else {
             window::record_mark_static();
-            if let Some(ms) = next_wake_ms {
-                window::schedule_wake_ms(ms);
-            }
+        }
+        if let Some(ms) = next_wake_ms {
+            window::schedule_wake_ms(ms);
         }
 
         self.sync_window_title();
@@ -1060,19 +1099,26 @@ impl App {
     }
 
     pub fn on_record(&mut self, host: &mut RecordHost) {
+        let scale_factor = host.scale();
+        if let Some(img) = self.current_image.as_mut().filter(|img| img.is_svg()) {
+            let bounds = ImagePlacement::new(&self.viewport, img).visible;
+            self.gpu_needs_upload |= img.prepare_svg(self.viewport.scale, scale_factor, bounds);
+        }
         if self.gpu_needs_upload {
             if let (Some(gpu), Some(img)) = (&mut self.gpu, &self.current_image) {
-                if gpu.upload_image(img) {
-                    self.gpu_needs_upload = false;
-                }
+                gpu.upload_image(img);
             }
+            // Failed allocations leave a blank canvas until the next image change.
+            // Never keep requesting frames to retry an unsupported texture size.
+            self.gpu_needs_upload = false;
         }
 
-        let scale_factor = host.scale();
         let mut enc = host.encoder();
         let (gpu_img, sampler) = match &self.gpu {
             Some(gpu) => {
-                let s = if self.viewport.upscaling_method == UpscalingMethod::NearestNeighbour {
+                let s = if self.viewport.upscaling_method == UpscalingMethod::NearestNeighbour
+                    && !self.current_image.as_ref().is_some_and(LoadedImage::is_svg)
+                {
                     &gpu.nearest_sampler
                 } else {
                     &gpu.linear_sampler
@@ -1083,6 +1129,7 @@ impl App {
         };
 
         self.record_scene(&mut enc, scale_factor, gpu_img, sampler);
+        self.needs_redraw = false;
     }
 
     /// Record the full scene (window background, image-bound transparency grid,
@@ -1113,12 +1160,12 @@ impl App {
         }
 
         if let Some(img) = &self.current_image {
-            let scaled_w = (img.width as f64 * self.viewport.scale) as f32;
-            let scaled_h = (img.height as f64 * self.viewport.scale) as f32;
-
+            let ImagePlacement {
+                size: (scaled_w, scaled_h),
+                center: (cx, cy),
+                visible: local_aabb,
+            } = ImagePlacement::new(&self.viewport, img);
             enc.save();
-            let cx = (self.viewport.x + (scaled_w as f64 * 0.5)) as f32;
-            let cy = (self.viewport.y + (scaled_h as f64 * 0.5)) as f32;
             enc.translate(cx, cy);
 
             if self.viewport.mirrored {
@@ -1130,15 +1177,6 @@ impl App {
             }
 
             enc.translate(-scaled_w * 0.5, -scaled_h * 0.5);
-
-            // Compute local visible viewport AABB to cull hidden checker tiles
-            let local_aabb = compute_local_viewport_aabb(
-                (win_w, win_h),
-                (cx, cy),
-                (scaled_w, scaled_h),
-                self.viewport.rotation,
-                self.viewport.mirrored,
-            );
 
             // Draw image-bound transparency grid if enabled
             match self.config.transparency_grid {
@@ -1192,12 +1230,23 @@ impl App {
             }
 
             if let Some(gpu_img) = gpu_image {
-                encode_draw_image(enc, gpu_img, sampler, 0.0, 0.0, scaled_w, scaled_h);
+                let (x, y, w, h) = img.raster_rect(self.viewport.scale);
+                encode_draw_image(enc, gpu_img, sampler, x, y, w, h);
             }
 
             enc.restore();
         }
 
+        // Draw the selection in screen space, independent of image transforms.
+        if let Some(((x0, y0), (x1, y1))) = self.pointer.selection() {
+            let (x, y) = (x0.min(x1) as f32, y0.min(y1) as f32);
+            let (w, h) = ((x1 - x0).abs() as f32, (y1 - y0).abs() as f32);
+            if w >= 1.0 && h >= 1.0 {
+                enc.fill_rect(x, y, w, h, 0x3071_E0CA);
+                enc.stroke_rect(x, y, w, h, 0xFF13_1821, 3.0);
+                enc.stroke_rect(x, y, w, h, 0xFF71_E0CA, 1.0);
+            }
+        }
         enc.restore();
     }
 
@@ -1337,6 +1386,9 @@ impl App {
         } else {
             self.viewport.rotate_by(angle);
         }
+        if let Some(img) = &self.current_image {
+            self.viewport.reframe(img.width, img.height);
+        }
     }
 
     pub fn flip(&mut self, vertical: bool) {
@@ -1344,6 +1396,9 @@ impl App {
             self.viewport.flip_v();
         } else {
             self.viewport.flip_h();
+        }
+        if let Some(img) = &self.current_image {
+            self.viewport.reframe(img.width, img.height);
         }
     }
 

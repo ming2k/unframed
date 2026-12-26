@@ -56,7 +56,7 @@ Binaries will be placed in `target/release/`:
 - **`ufm`**: Primary image viewer binary (aliased as `unframed`)
 - **`ufm-msg`**: IPC client utility (aliased as `unframed-msg`)
 
-For detailed build options, per-feature `cargo run` verification commands, IPC testing, and troubleshooting, see the [Build & Run Guide](docs/dev/build-and-run.md). For co-developing Unframed alongside unpublished local Optics changes, see the [Local Worktree Guide](docs/dev/local-worktree.md).
+For detailed build options, per-feature `cargo run` verification commands, IPC testing, and troubleshooting, see the [Build & Run Guide](docs/dev/guides/build-and-run.md). For co-developing Unframed alongside unpublished local Optics changes, see the [Local Worktree Guide](docs/dev/guides/local-worktree.md).
 
 ---
 
@@ -179,12 +179,14 @@ Refer to the in-depth documentation following the Diátaxis model:
 - [Explanation: Wayland & Optics Pipeline](docs/explanation/wayland-optics-pipeline.md)
 - [Architecture Decision Records (ADRs)](docs/adr/index.md)
 - [Development & Subsystems Topology](docs/dev/subsystems.md)
-- [Development & Testing Strategy](docs/dev/testing.md)
-- [Build & Run Guide](docs/dev/build-and-run.md)
-- [Local Worktree (Optics Development)](docs/dev/local-worktree.md)
+- [Development & Testing Strategy](docs/dev/guides/testing.md)
+- [Build & Run Guide](docs/dev/guides/build-and-run.md)
+- [Local Worktree (Optics Development)](docs/dev/guides/local-worktree.md)
 
 ---
 
 ## License
 
 MIT License.
+
+[Project governance](docs/governance.md)

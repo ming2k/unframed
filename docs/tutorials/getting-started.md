@@ -78,7 +78,9 @@ Once Unframed is displaying an image, use the default keybindings to navigate th
 
 Unframed gives you full hardware-accelerated control over viewing transformations:
 
-- **Zoom In / Out**: Press `+` / `-`, `i` / `o`, or use the mouse scroll wheel. Mouse wheel zooming automatically centers on the cursor location.
+- **Zoom at the pointer** with the mouse wheel or a vertical two-finger scroll. Try keeping a small feature under the pointer as you zoom.
+- **Zoom at the window center** with `+` / `-` or `i` / `o`.
+- **Zoom into a region** by dragging with the right button or holding `Shift` as you start a left drag. Release to fit the outlined region to the window. Press `Esc` to cancel before releasing.
 - **Actual Size (100%)**: Press `a` to inspect pixels at 1:1 resolution.
 - **Reset Viewport**: Press `r` to restore the default scaling and center the image.
 - **Pan View**: Press `h`, `j`, `k`, `l` (left, down, up, right) or click and drag with the left mouse button.
@@ -88,7 +90,7 @@ Unframed gives you full hardware-accelerated control over viewing transformation
   - `shrink`: Scales down large images to fit the window, leaves small images unscaled.
   - `full`: Scales images up or down to fit inside the window boundaries.
   - `crop`: Scales images to fill the entire window, cropping overflowing margins.
-- **Upscaling Filter**: Press `Shift+S` to toggle between `linear` (smooth bilinear interpolation) and `nearest_neighbour` (crisp pixelated rendering, ideal for pixel art).
+- **Bitmap filter** — Press `Shift+S` to toggle between `linear` (smooth bilinear interpolation) and `nearest_neighbour` (crisp pixelated rendering, ideal for pixel art).
 
 ---
 

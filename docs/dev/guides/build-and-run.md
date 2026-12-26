@@ -11,7 +11,7 @@ Before building, confirm your environment satisfies these requirements:
 | Requirement | Details |
 | :--- | :--- |
 | **Rust Toolchain** | Rust 1.85+ with Cargo (`rustc --version`, `cargo --version`). |
-| **Optics Native Libraries** | `Cargo.toml` pins a tagged `ming2k/optics` Git release and statically links Optics by default (`features = ["static"]`). Native libraries are discovered from system `pkg-config` or an uninstalled sibling build via `OPTICS_SOURCE_DIR` / `OPTICS_BUILD_DIR`. For cross-repo iteration against unpublished Optics changes, use the [Local Worktree](local-worktree.md) workflow. |
+| **Optics Native Libraries** | `Cargo.toml` pins a `ming2k/optics` Git revision and statically links Optics by default (`features = ["static"]`). Native libraries are discovered from system `pkg-config` or an uninstalled sibling build via `OPTICS_SOURCE_DIR` / `OPTICS_BUILD_DIR`. For cross-repo iteration against unpublished Optics changes, use the [Local Worktree](local-worktree.md) workflow. |
 | **Wayland Compositor** | **Pure Wayland only** (`[INV-ARCH-01]`). An active Wayland session (`WAYLAND_DISPLAY` or `WAYLAND_SOCKET`) is required; X11 / XWayland is intentionally unsupported. |
 | **Vulkan 1.3 Driver** | A working Vulkan ICD (e.g., Mesa RADV / ANV or NVIDIA Vulkan) for GPU-accelerated rendering via `optics-gfx`. |
 
@@ -55,25 +55,11 @@ cargo build --release
 | `ufm-msg` | IPC client utility for sending commands to a running `ufm` instance. |
 | `unframed-msg` | Alias for `ufm-msg`. |
 
-### Local Installation (Optional)
-
-To build release binaries with statically linked Optics (verifying via `readelf` that no shared `liboptics_*.so` or non-system `RPATH` is embedded) and install them along with the `.desktop` entry and default config into `~/.local` (or `/usr/local` as root):
-
-```bash
-./scripts/install.sh
-# Custom prefix:
-./scripts/install.sh --prefix "$HOME/.local"
-# Uninstall later:
-./scripts/install.sh --uninstall
-```
-
-If a sibling `../optics` checkout is present, `scripts/install.sh` automatically compiles release static archives in `../optics/build-static-release` before running `cargo build --locked --release`.
-
 ---
 
 ## 3. Running Directly with `cargo run`
 
-Because `default-run = "ufm"` is configured in `Cargo.toml`, `cargo run -- <args>` runs `ufm` directly. The repository ships a curated [`samples/`](../../samples/README.md) directory so you can verify rendering immediately after building.
+Because `default-run = "ufm"` is configured in `Cargo.toml`, `cargo run -- <args>` runs `ufm` directly. The repository ships a curated [`samples/`](../../../samples/README.md) directory so you can verify rendering immediately after building.
 
 ### 3.1 Browse All Bundled Sample Images
 
@@ -173,7 +159,7 @@ When modifying rendering, viewport math, input handling, OSD layout, or animatio
 - Headless unit/integration tests (`cargo test --all-targets`) do **not** require a Wayland display.
 
 ### Optics Build Script Cannot Find Native Libraries
-- On `main`, install the matching tagged Optics libraries system-wide or point Cargo at a compiled sibling checkout:
+- On `main`, install the matching Optics libraries system-wide or point Cargo at a compiled sibling checkout:
   ```bash
   OPTICS_SOURCE_DIR="$PWD/../optics" OPTICS_BUILD_DIR="$PWD/../optics/build" cargo check --locked
   ```

@@ -27,6 +27,14 @@ impl Default for Binds {
     }
 }
 
+fn canonical_key(key: &str) -> &str {
+    match key {
+        "+" => "<plus>",
+        "-" => "<minus>",
+        _ => key,
+    }
+}
+
 impl Binds {
     pub fn new() -> Self {
         Self {
@@ -45,11 +53,12 @@ impl Binds {
 
         let mut node = &mut self.root;
         for k in &keys {
-            let child_idx = if let Some(idx) = node.children.iter().position(|c| c.key == *k) {
+            let k = canonical_key(k);
+            let child_idx = if let Some(idx) = node.children.iter().position(|c| c.key == k) {
                 idx
             } else {
                 node.children.push(BindNode {
-                    key: k.clone(),
+                    key: k.to_string(),
                     commands: Vec::new(),
                     children: Vec::new(),
                 });
@@ -58,12 +67,18 @@ impl Binds {
             node = &mut node.children[child_idx];
         }
 
+        // Rebinding replaces the old action. Chaining is explicit with ';'.
+        node.commands.clear();
         for cmd in split_semicolon_commands(command) {
             let trimmed = cmd.trim();
             if !trimmed.is_empty() {
                 node.commands.push(trimmed.to_string());
             }
         }
+    }
+
+    pub fn cancel_pending(&mut self) {
+        self.accumulated.clear();
     }
 
     /// Handle a single key event string like "q", "g", "<Left>", "<Ctrl+r>".
@@ -73,7 +88,7 @@ impl Binds {
             return BindAction::None;
         }
 
-        self.accumulated.push(key_str.to_string());
+        self.accumulated.push(canonical_key(key_str).to_string());
 
         // Traverse trie
         let mut node = &self.root;
@@ -81,9 +96,14 @@ impl Binds {
             if let Some(child) = node.children.iter().find(|c| c.key == *k) {
                 node = child;
             } else {
-                // Not a match, reset
+                // A failed chord must not swallow the next independent shortcut.
+                let retry = self.accumulated.len() > 1;
                 self.accumulated.clear();
-                return BindAction::None;
+                return if retry {
+                    self.handle_key(key_str)
+                } else {
+                    BindAction::None
+                };
             }
         }
 
@@ -119,7 +139,6 @@ impl Binds {
         self.add("=", "zoom 1");
         self.add("i", "zoom 1");
         self.add("<Down>", "zoom -1");
-        self.add("<minus>", "zoom -1");
         self.add("-", "zoom -1");
         self.add("o", "zoom -1");
         self.add("<Ctrl+r>", "rotate by 90");
@@ -325,6 +344,25 @@ mod tests {
         assert_eq!(
             binds.handle_key("<Shift+X>"),
             BindAction::Execute(vec!["exec rm \"$ufm_current_file\"".into(), "close".into()])
+        );
+    }
+
+    #[test]
+    fn zoom_bindings_accept_keypad_symbols_and_override_once() {
+        let mut binds = Binds::new();
+        binds.load_defaults();
+        for (symbol, amount) in [('+', 1), ('-', -1)] {
+            let key = key_to_string(key::char(symbol), 0).unwrap();
+            assert_eq!(
+                binds.handle_key(&key),
+                BindAction::Execute(vec![format!("zoom {amount}")])
+            );
+        }
+        binds.add("+", "zoom 5");
+        assert_eq!(binds.handle_key("g"), BindAction::Pending);
+        assert_eq!(
+            binds.handle_key("<plus>"),
+            BindAction::Execute(vec!["zoom 5".into()])
         );
     }
 

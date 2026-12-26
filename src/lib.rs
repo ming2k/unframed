@@ -16,6 +16,7 @@ pub mod console;
 pub mod image_loader;
 pub mod ipc;
 pub mod navigator;
+mod pointer;
 pub mod ppm;
 pub mod svg;
 pub mod viewport;
@@ -274,12 +275,17 @@ pub fn run() {
         }
     };
 
+    let app_event = Rc::clone(&app);
     let app_start = Rc::clone(&app);
     let app_stop = Rc::clone(&app);
     let app_build = Rc::clone(&app);
     let app_record = Rc::clone(&app);
 
     let result = optics_app::Application::builder(app_cfg)
+        .on_event(move |event| {
+            // SAFETY: Optics delivers the active payload for this event tag.
+            unsafe { app_event.borrow_mut().on_event(event) }
+        })
         .on_start(move |host| app_start.borrow_mut().on_start(&host))
         .on_stop(move |host| app_stop.borrow_mut().on_stop(&host))
         .on_record(move |mut host| app_record.borrow_mut().on_record(&mut host))

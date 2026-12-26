@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Unframed</title>
+  <defs>
+    <radialGradient id="sky" gradientUnits="userSpaceOnUse" cx="35" cy="58" r="52">
+      <stop stop-color="#ffda78"/>
+      <stop offset=".47" stop-color="#ff9156"/>
+      <stop offset="1" stop-color="#f23b79"/>
+    </radialGradient>
+    <linearGradient id="dusk" x2="0" y2="1">
+      <stop stop-color="#ad398a"/>
+      <stop offset="1" stop-color="#502977"/>
+    </linearGradient>
+    <linearGradient id="ice" gradientUnits="userSpaceOnUse" x1="84" y1="18" x2="64" y2="94">
+      <stop stop-color="#d6fff9"/>
+      <stop offset=".52" stop-color="#47f2e0"/>
+      <stop offset="1" stop-color="#00acda"/>
+    </linearGradient>
+    <linearGradient id="shadow" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#243593"/>
+      <stop offset=".6" stop-color="#176ce9"/>
+      <stop offset="1" stop-color="#26c8fc"/>
+    </linearGradient>
+    <linearGradient id="ridge" x2=".9" y2=".4">
+      <stop stop-color="#0ba5e8"/>
+      <stop offset="1" stop-color="#3147cf"/>
+    </linearGradient>
+    <linearGradient id="valley" x2=".95" y2=".2">
+      <stop stop-color="#142056"/>
+      <stop offset="1" stop-color="#3033a0"/>
+    </linearGradient>
+  </defs>
+
+  <path fill="#141439" d="M8 86h112v12a20 20 0 0 1-20 20H28A20 20 0 0 1 8 98Z"/>
+  <path fill="url(#sky)" d="M8 89V42a20 20 0 0 1 20-20h58v67Z"/>
+  <circle cx="35" cy="48" r="15" fill="#fff9d8"/>
+  <path fill="url(#dusk)" d="M8 73l16-14q5-4 10 0l28 22v12H8Z"/>
+
+  <!-- The summit extends beyond the top of the picture. -->
+  <path fill="url(#shadow)" d="M8 91C38 80 55 49 81 13Q83 10 85 10q3 0 5 3l30 49v32H8Z"/>
+  <path fill="url(#ice)" d="M8 91C38 80 55 49 81 13Q83 10 85 10L69 56l18-7-36 44H8Z"/>
+  <path fill="url(#ridge)" d="M8 91c28-7 37-27 61-35L43 93H8Z"/>
+  <path fill="#37e3f5" d="M8 91c36 4 64-3 112-29v32H8Z"/>
+  <path fill="url(#valley)" d="M8 91c36 8 64-1 112-29v32a20 20 0 0 1-20 20H28A20 20 0 0 1 8 94Z"/>
+</svg>

@@ -26,10 +26,9 @@ This document details the image, vector, and animation formats supported by Unfr
 
 ## 2. Vector Graphics (SVG)
 
-Unframed provides first-class SVG support powered by `resvg`:
-- **Vector Fidelity**: SVG documents are dynamically rasterized into RGBA pixel buffers matching the natural viewBox or target window bounds.
-- **Standards Compliance**: Supports SVG 1.1 Full, SVG Tiny, CSS styling, gradients, clipping paths, embedded fonts, and embedded bitmap elements.
-- **Arbitrary Resolution**: Scaling vector graphics does not introduce bilinear blur or jagged raster artifacts.
+Unframed keeps the parsed SVG and uses `resvg` to render the visible region at a resolution based on zoom and display scale. The overlay and `zoom actual` use the document’s intrinsic dimensions. Text uses available system fonts.
+
+The viewer keeps a margin of up to 96 texture pixels around the visible region so short pans can reuse the same texture. Each display texture is limited to 8192 pixels per side and 16,777,216 pixels in total. When necessary the viewer drops the margin and then lowers the raster resolution to stay within those limits. SVGs always use linear filtering.
 
 ---
 
