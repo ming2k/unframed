@@ -31,33 +31,24 @@ pub struct GpuResources {
     linear_sampler: Sampler,
     nearest_sampler: Sampler,
     image: Option<Image>,
-    image_dims: (u32, u32),
 }
 
 impl GpuResources {
     fn new(device: Device) -> Result<Self, GfxError> {
-        let linear_sampler = Sampler::new(
-            &device,
-            SamplerDesc {
-                min_filter: Filter::Linear,
-                mag_filter: Filter::Linear,
-                mipmap_mode: Filter::Linear,
-                address_u: AddressMode::ClampToEdge,
-                address_v: AddressMode::ClampToEdge,
-                address_w: AddressMode::ClampToEdge,
-                max_anisotropy: 1.0,
-            },
-        )?;
+        let linear = SamplerDesc {
+            address_u: AddressMode::ClampToEdge,
+            address_v: AddressMode::ClampToEdge,
+            address_w: AddressMode::ClampToEdge,
+            ..Default::default()
+        };
+        let linear_sampler = Sampler::new(&device, linear)?;
         let nearest_sampler = Sampler::new(
             &device,
             SamplerDesc {
                 min_filter: Filter::Nearest,
                 mag_filter: Filter::Nearest,
                 mipmap_mode: Filter::Nearest,
-                address_u: AddressMode::ClampToEdge,
-                address_v: AddressMode::ClampToEdge,
-                address_w: AddressMode::ClampToEdge,
-                max_anisotropy: 1.0,
+                ..linear
             },
         )?;
         Ok(Self {
@@ -65,14 +56,13 @@ impl GpuResources {
             linear_sampler,
             nearest_sampler,
             image: None,
-            image_dims: (0, 0),
         })
     }
 
     fn upload_image(&mut self, img: &LoadedImage) {
         let (width, height, pixels) = img.raster();
         if let Some(gpu_img) = &self.image {
-            if self.image_dims == (width, height)
+            if gpu_img.size() == (width, height)
                 && gpu_img.update_region(0, 0, width, height, pixels).is_ok()
             {
                 return;
@@ -82,18 +72,12 @@ impl GpuResources {
         match Image::from_bytes(&self.device, width, height, Format::Rgba8Unorm, pixels) {
             Ok(gpu_img) => {
                 self.image = Some(gpu_img);
-                self.image_dims = (width, height);
             }
             Err(e) => {
-                self.clear_image();
+                self.image = None;
                 eprintln!("Failed to create GPU image: {e}");
             }
         }
-    }
-
-    fn clear_image(&mut self) {
-        self.image = None;
-        self.image_dims = (0, 0);
     }
 }
 
@@ -355,7 +339,18 @@ impl App {
             navigator.add(p, config.recursive_load);
         }
 
-        let mut viewport = Viewport::new(config.width as f64, config.height as f64);
+        if let Some(target) = config.start_target.as_deref() {
+            if let Ok(index) = target.parse() {
+                navigator.select_abs(index);
+            } else if let Some(pos) = navigator.find_path(target) {
+                navigator.select_abs((pos + 1) as isize);
+            }
+        }
+
+        let image = Self::decode_selection(&mut navigator, stdin_data.as_deref());
+        let (width, height) =
+            config.initial_size(image.as_ref().map(|img| (img.width, img.height)));
+        let mut viewport = Viewport::new(width.into(), height.into());
         viewport.scaling_mode = config.scaling_mode;
         viewport.upscaling_method = config.upscaling_method;
         viewport.pan_factor_x = config.initial_pan_x;
@@ -409,42 +404,49 @@ impl App {
             on_image_change_commands,
         };
 
-        app.reload_current_image();
+        app.set_image(image);
         app
     }
 
-    pub fn reload_current_image(&mut self) {
-        self.pointer.cancel();
-        while let Some(path) = self.navigator.selection() {
+    fn decode_selection(
+        navigator: &mut Navigator,
+        stdin_data: Option<&[u8]>,
+    ) -> Option<LoadedImage> {
+        while let Some(path) = navigator.selection() {
             let result = if path == "-" {
-                self.stdin_data
-                    .as_deref()
+                stdin_data
                     .ok_or_else(|| "Missing stdin data".to_string())
                     .and_then(|bytes| load_image_from_bytes(bytes, Some("stdin")))
             } else {
                 load_image_from_path(path)
             };
             match result {
-                Ok(img) => {
-                    self.viewport.reset(img.width, img.height);
-                    self.current_image = Some(img);
-                    self.gpu_needs_upload = true;
-                    self.needs_redraw = true;
-                    self.run_on_image_change_commands();
-                    return;
-                }
+                Ok(img) => return Some(img),
                 Err(e) => {
                     eprintln!("Error loading {path}: {e}");
-                    self.navigator.remove_current();
+                    navigator.remove_current();
                 }
             }
         }
-        self.current_image = None;
-        self.gpu_needs_upload = false;
-        if let Some(gpu) = &mut self.gpu {
-            gpu.clear_image();
-        }
+        None
+    }
+
+    pub fn reload_current_image(&mut self) {
+        let image = Self::decode_selection(&mut self.navigator, self.stdin_data.as_deref());
+        self.set_image(image);
+    }
+
+    fn set_image(&mut self, image: Option<LoadedImage>) {
+        self.pointer.cancel();
+        self.current_image = image;
+        self.gpu_needs_upload = self.current_image.is_some();
         self.needs_redraw = true;
+        if let Some(img) = &self.current_image {
+            self.viewport.reset(img.width, img.height);
+            self.run_on_image_change_commands();
+        } else if let Some(gpu) = &mut self.gpu {
+            gpu.image = None;
+        }
     }
 
     fn run_on_image_change_commands(&mut self) {
@@ -879,6 +881,9 @@ impl App {
             self.needs_redraw |=
                 self.pointer
                     .update(input, &mut self.viewport, (img.width, img.height));
+            if let Some(hint) = self.pointer.cursor_hint() {
+                frame.set_cursor_hint(hint);
+            }
         } else {
             self.pointer.cancel();
         }

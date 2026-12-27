@@ -36,8 +36,10 @@ find . -name "*.png" | unframed [options]
 | `-w` | `<title>` | Set initial window title string. | Template string |
 | `-x` | None | Disable playlist wrapping (halt at start or end of list). | Looping enabled |
 | `-V` | None | Enable verbose logging output to stderr. | `false` |
-| `-W` | `<width>` | Initial window pixel width. | `1280` |
-| `-H` | `<height>` | Initial window pixel height. | `720` |
+| `-W` | `<width>` | Requested logical window width. | Automatic |
+| `-H` | `<height>` | Requested logical window height. | Automatic |
+
+With automatic sizing, the first selected image determines the window size. Specifying one dimension preserves the image aspect ratio. See [Initial window size](configuration.md#initial-window-size) for limits and compositor behavior.
 
 ---
 

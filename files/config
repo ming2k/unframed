@@ -4,9 +4,9 @@
 # Suppress built-in key bindings and specify them explicitly in this config file
 suppress_default_binds = true
 
-# Initial window dimensions
-width = 1280
-height = 720
+# Omit both to fit the first image within 1280x720 without enlarging it.
+# width = 1280
+# height = 720
 
 # Scaling mode: none, shrink, full, crop
 scaling_mode = full

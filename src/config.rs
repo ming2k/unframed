@@ -67,8 +67,9 @@ pub struct Config {
     pub background: BackgroundMode,
     pub transparency_grid: TransparencyGrid,
     pub fullscreen: bool,
-    pub width: i32,
-    pub height: i32,
+    pub start_target: Option<String>,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
     pub initial_pan_x: f64,
     pub initial_pan_y: f64,
     pub list_files_at_exit: bool,
@@ -95,8 +96,9 @@ impl Default for Config {
             background: BackgroundMode::Solid(0xFF000000), // black
             transparency_grid: TransparencyGrid::ChecksLight,
             fullscreen: false,
-            width: 1280,
-            height: 720,
+            start_target: None,
+            width: None,
+            height: None,
             initial_pan_x: 0.5,
             initial_pan_y: 0.5,
             list_files_at_exit: false,
@@ -177,6 +179,30 @@ pub fn find_config_file() -> Option<PathBuf> {
 }
 
 impl Config {
+    /// Requested logical size before the compositor sends its first configure.
+    pub fn initial_size(&self, image: Option<(u32, u32)>) -> (i32, i32) {
+        const FALLBACK: (i32, i32) = (1280, 720);
+        let Some((w, h)) = image.filter(|&(w, h)| w > 0 && h > 0) else {
+            return (
+                self.width.unwrap_or(FALLBACK.0),
+                self.height.unwrap_or(FALLBACK.1),
+            );
+        };
+        let (w, h) = (f64::from(w), f64::from(h));
+        let scale = match (self.width, self.height) {
+            (Some(width), Some(height)) => return (width, height),
+            (Some(width), None) => f64::from(width) / w,
+            (None, Some(height)) => f64::from(height) / h,
+            (None, None) => (f64::from(FALLBACK.0) / w)
+                .min(f64::from(FALLBACK.1) / h)
+                .min(1.0),
+        };
+        (
+            (w * scale).round().max(1.0) as i32,
+            (h * scale).round().max(1.0) as i32,
+        )
+    }
+
     pub fn load_from_file(&mut self, path: &Path) -> Result<(), String> {
         let content = fs::read_to_string(path)
             .map_err(|e| format!("Failed to read config file {}: {e}", path.display()))?;
@@ -245,14 +271,14 @@ impl Config {
             "width" => {
                 if let Ok(w) = val.parse::<i32>() {
                     if w > 0 {
-                        self.width = w;
+                        self.width = Some(w);
                     }
                 }
             }
             "height" => {
                 if let Ok(h) = val.parse::<i32>() {
                     if h > 0 {
-                        self.height = h;
+                        self.height = Some(h);
                     }
                 }
             }
@@ -419,11 +445,28 @@ mod tests {
     }
 
     #[test]
+    fn automatic_window_size_and_overrides() {
+        let mut cfg = Config::default();
+        cfg.parse_ini(include_str!("../files/config"));
+        assert_eq!(cfg.initial_size(None), (1280, 720));
+        assert_eq!(cfg.initial_size(Some((640, 480))), (640, 480));
+        assert_eq!(cfg.initial_size(Some((4000, 2000))), (1280, 640));
+        assert_eq!(cfg.initial_size(Some((2000, 4000))), (360, 720));
+        assert_eq!(cfg.initial_size(Some((1, 4000))), (1, 720));
+        cfg.parse_ini("[options]\nwidth = 800");
+        assert_eq!(cfg.initial_size(Some((640, 480))), (800, 600));
+        cfg.parse_ini("[options]\nheight = 720");
+        assert_eq!(cfg.initial_size(Some((640, 480))), (800, 720));
+        cfg.width = None;
+        assert_eq!(cfg.initial_size(Some((640, 480))), (960, 720));
+    }
+
+    #[test]
     fn test_config_rejects_non_positive_dimensions() {
         let mut cfg = Config::default();
         cfg.parse_ini("[options]\nwidth = 0\nheight = -100\nslideshow_duration = -5\n");
-        assert_eq!(cfg.width, 1280);
-        assert_eq!(cfg.height, 720);
+        assert_eq!(cfg.width, None);
+        assert_eq!(cfg.height, None);
         assert_eq!(cfg.slideshow_duration, 0.0);
     }
 

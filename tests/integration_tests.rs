@@ -316,8 +316,8 @@ fn test_transparent_gif_and_backing_pipeline() {
 fn test_headless_cpu_display_list_scene_and_hidpi() {
     // 1. Setup a 128x128 logical viewport with a 64x64 centered image (1:1 actual scale)
     let config = Config {
-        width: 128,
-        height: 128,
+        width: Some(128),
+        height: Some(128),
         background: BackgroundMode::Solid(pack_color(0x10, 0x20, 0x30, 0xFF)),
         transparency_grid: TransparencyGrid::ChecksLight,
         scaling_mode: ScalingMode::None,
@@ -449,13 +449,48 @@ fn test_bundled_sample_images_load_cleanly() {
     );
 }
 
+// Send ordered edges through the same callback as the Wayland host.
+fn scroll(app: &mut App, x: f32, y: f32, dy: f32, continuous: bool) {
+    use optics_app::window::sys::{self, optics_window_event_type::*};
+    let mut event = sys::optics_window_event {
+        type_: OPTICS_WINDOW_EVENT_POINTER_MOVE,
+        ..Default::default()
+    };
+    event.__bindgen_anon_1.pointer = sys::optics_window_event_pointer { x, y };
+    // SAFETY: both event tags match the payloads written here.
+    unsafe { app.on_event(&event) };
+    event.type_ = OPTICS_WINDOW_EVENT_SCROLL;
+    event.__bindgen_anon_1.scroll = sys::optics_window_event_scroll {
+        dx: 0.0,
+        dy,
+        continuous,
+    };
+    unsafe { app.on_event(&event) };
+}
+
+fn left_button(app: &mut App, x: f32, y: f32, pressed: bool) {
+    use optics_app::window::sys::{self, optics_window_event_type::*};
+    let mut event = sys::optics_window_event {
+        type_: OPTICS_WINDOW_EVENT_POINTER_BUTTON,
+        ..Default::default()
+    };
+    event.__bindgen_anon_1.button = sys::optics_window_event_button {
+        x,
+        y,
+        pressed,
+        button: sys::optics_window_button::OPTICS_WINDOW_BUTTON_LEFT as i32,
+    };
+    // SAFETY: the pointer button tag matches the initialized button payload.
+    unsafe { app.on_event(&event) };
+}
+
 #[test]
 fn test_headless_ui_on_build_console_touchpad_and_overlay() {
     use optics_app::ui::{key, mods, Input, Ui};
 
     let config = Config {
-        width: 800,
-        height: 600,
+        width: Some(800),
+        height: Some(600),
         overlay_enabled: true,
         overlay_text_color: pack_color(0xFF, 0xCC, 0x00, 0xFF),
         scaling_mode: ScalingMode::None,
@@ -474,7 +509,7 @@ fn test_headless_ui_on_build_console_touchpad_and_overlay() {
     let scale_before = app.viewport.scale;
     let mut scroll_in = Input::new((800.0, 600.0), 1.0 / 60.0);
     scroll_in.set_cursor(400.0, 300.0);
-    scroll_in.set_scroll_pixels(0.0, 40.0);
+    scroll(&mut app, 400.0, 300.0, 40.0, true);
     ui.frame(&scroll_in, |frame| app.on_build(frame, &scroll_in));
     assert!(
         app.viewport.scale > scale_before,
@@ -516,8 +551,8 @@ fn test_headless_app_full_lifecycle_scene_and_quit() {
     use std::rc::Rc;
 
     let config = Config {
-        width: 128,
-        height: 128,
+        width: Some(128),
+        height: Some(128),
         background: BackgroundMode::Solid(pack_color(0x10, 0x20, 0x30, 0xFF)),
         transparency_grid: TransparencyGrid::ChecksLight,
         scaling_mode: ScalingMode::None,
@@ -597,8 +632,7 @@ fn test_headless_app_full_lifecycle_scene_and_quit() {
 fn interaction_fixture() -> (App, optics_app::Ui) {
     let mut config = Config::default();
     config.parse_ini(include_str!("../files/config"));
-    config.width = 400;
-    config.height = 300;
+
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"/>"#;
     let app = App::new(config, vec!["-".into()], Some(svg.to_vec()), vec![], vec![]);
     (app, optics_app::Ui::headless().unwrap())
@@ -615,6 +649,7 @@ fn shipped_zoom_shortcuts_and_scroll_keep_their_anchors() {
     };
     app.gpu_needs_upload = false;
     app.needs_redraw = false;
+    scroll(&mut app, 75.0, 62.0, 10.0, true);
     build(
         &mut app,
         frame().set_cursor(75.0, 62.0).set_scroll_pixels(5.0, 10.0),
@@ -632,6 +667,7 @@ fn shipped_zoom_shortcuts_and_scroll_keep_their_anchors() {
         !app.gpu_needs_upload,
         "input alone should not upload a texture"
     );
+    scroll(&mut app, 75.0, 62.0, -0.25, false);
     build(
         &mut app,
         frame().set_cursor(75.0, 62.0).set_scroll(0.0, -0.25),
@@ -639,6 +675,7 @@ fn shipped_zoom_shortcuts_and_scroll_keep_their_anchors() {
     assert!((app.viewport.scale - 1.0).abs() < 1e-10);
 
     let left = MouseButton::Left;
+    left_button(&mut app, 30.0, 25.0, true);
     build(
         &mut app,
         frame()
@@ -646,6 +683,7 @@ fn shipped_zoom_shortcuts_and_scroll_keep_their_anchors() {
             .set_mouse_pressed(left, true)
             .set_mouse_down(left, true),
     );
+    left_button(&mut app, 52.0, 60.0, false);
     build(
         &mut app,
         frame()
@@ -690,7 +728,9 @@ fn box_zoom_captures_modifier_and_cancels_on_resize_or_lost_button() {
     release
         .set_cursor(200.0, 150.0)
         .set_mouse_released(left, true);
+    left_button(&mut app, 100.0, 75.0, true);
     build(&mut app, &press);
+    scroll(&mut app, 160.0, 120.0, 1.0, false);
     build(
         &mut app,
         frame()
@@ -698,6 +738,7 @@ fn box_zoom_captures_modifier_and_cancels_on_resize_or_lost_button() {
             .set_mouse_down(left, true)
             .set_scroll(0.0, 1.0),
     );
+    left_button(&mut app, 200.0, 150.0, false);
     build(&mut app, &release);
     assert_eq!(
         (app.viewport.scale, app.viewport.x, app.viewport.y),
@@ -710,8 +751,10 @@ fn box_zoom_captures_modifier_and_cancels_on_resize_or_lost_button() {
     );
     app.execute_command("reset");
     for interrupt in [frame(), Input::new((800.0, 600.0), 1.0 / 60.0)] {
+        left_button(&mut app, 100.0, 75.0, true);
         build(&mut app, &press);
         build(&mut app, &interrupt);
+        left_button(&mut app, 200.0, 150.0, false);
         build(&mut app, &release);
         assert_eq!(app.viewport.scale, 1.0);
         assert!(!app.viewport.locked);
@@ -752,4 +795,56 @@ fn rotated_svg_uses_physical_resolution_without_changing_intrinsic_metrics() {
         assert!(!app.needs_redraw);
     }
     window.request_close().unwrap();
+}
+
+#[test]
+fn initial_selection_sizes_the_window_once() {
+    let path = std::env::temp_dir().join(format!("ufm-size-{}.svg", std::process::id()));
+    fs::write(
+        &path,
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"/>"#,
+    )
+    .unwrap();
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"/>"#;
+    let config = Config {
+        start_target: Some("2".into()),
+        ..Default::default()
+    };
+    let mut app = App::new(
+        config,
+        vec!["-".into(), path.display().to_string()],
+        Some(svg.to_vec()),
+        vec![],
+        vec![],
+    );
+    fs::remove_file(path).unwrap();
+    assert_eq!(
+        (
+            app.viewport.buffer_width,
+            app.viewport.buffer_height,
+            app.viewport.scale
+        ),
+        (320., 240., 1.)
+    );
+    app.prev_image(1);
+    assert_eq!(app.current_image.as_ref().unwrap().width, 800);
+    assert_eq!(
+        (
+            app.viewport.buffer_width,
+            app.viewport.buffer_height,
+            app.viewport.scale
+        ),
+        (320., 240., 0.4)
+    );
+    let mut ui = optics_app::Ui::headless().unwrap();
+    let input = optics_app::Input::new((640., 480.), 0.016);
+    ui.frame(&input, |frame| app.on_build(frame, &input));
+    assert_eq!(
+        (
+            app.viewport.buffer_width,
+            app.viewport.buffer_height,
+            app.viewport.scale
+        ),
+        (640., 480., 0.8)
+    );
 }

@@ -53,8 +53,8 @@ Options:
   -w <title>                 Set window title
   -x                         Disable looping of input paths
   -V                         Enable verbose logging
-  -W <width>                 Initial window width (default: 1280)
-  -H <height>                Initial window height (default: 720)
+  -W <width>                 Initial window width (default: automatic)
+  -H <height>                Initial window height (default: automatic)
 
 Supported Formats:
   PNG, JPEG, GIF (animated), WebP (animated), BMP, TIFF, SVG (vector),
@@ -77,7 +77,6 @@ pub fn run() {
     let mut startup_commands = Vec::new();
     let mut on_image_change_commands = Vec::new();
     let mut app_id = "ai.opencode.unframed".to_string();
-    let mut start_at_index_or_path: Option<String> = None;
     let mut verbose = false;
     let mut end_of_opts = false;
 
@@ -136,7 +135,7 @@ pub fn run() {
             "-f" => config.fullscreen = true,
             "-i" => app_id = next_arg(&args, &mut i, "-i"),
             "-l" => config.list_files_at_exit = true,
-            "-n" => start_at_index_or_path = Some(next_arg(&args, &mut i, "-n")),
+            "-n" => config.start_target = Some(next_arg(&args, &mut i, "-n")),
             "-r" => config.recursive_load = true,
             "-s" => {
                 let val = next_arg(&args, &mut i, "-s");
@@ -174,7 +173,7 @@ pub fn run() {
             "-W" => {
                 let val = next_arg(&args, &mut i, "-W");
                 match val.parse::<i32>() {
-                    Ok(w) if w > 0 => config.width = w,
+                    Ok(w) if w > 0 => config.width = Some(w),
                     _ => {
                         eprintln!("ufm: invalid window width '{val}' (expected positive integer)");
                         std::process::exit(1);
@@ -184,7 +183,7 @@ pub fn run() {
             "-H" => {
                 let val = next_arg(&args, &mut i, "-H");
                 match val.parse::<i32>() {
-                    Ok(h) if h > 0 => config.height = h,
+                    Ok(h) if h > 0 => config.height = Some(h),
                     _ => {
                         eprintln!("ufm: invalid window height '{val}' (expected positive integer)");
                         std::process::exit(1);
@@ -201,16 +200,6 @@ pub fn run() {
             _ => paths.push(args[i].clone()),
         }
         i += 1;
-    }
-
-    if verbose {
-        eprintln!(
-            "ufm {VERSION}: {} input path(s), window {}x{}, scaling={}",
-            paths.len(),
-            config.width,
-            config.height,
-            config.scaling_mode.as_str()
-        );
     }
 
     // Check Wayland-only requirement (after CLI parsing so --help / --version work headless)
@@ -242,32 +231,29 @@ pub fn run() {
         }
     }
 
-    let app = Rc::new(RefCell::new(App::new(
-        config.clone(),
+    let input_count = paths.len();
+    let app = App::new(
+        config,
         paths,
         stdin_data,
         startup_commands,
         on_image_change_commands,
-    )));
-
-    // Handle start_at_index_or_path if provided
-    if let Some(start_target) = start_at_index_or_path {
-        let mut app_mut = app.borrow_mut();
-        if let Ok(idx) = start_target.parse::<isize>() {
-            app_mut.navigator.select_abs(idx);
-        } else if let Some(pos) = app_mut.navigator.find_path(&start_target) {
-            app_mut.navigator.select_abs((pos + 1) as isize);
-        }
-        app_mut.reload_current_image();
+    );
+    let initial_title = app.format_overlay_text(&app.config.title_text);
+    let width = app.viewport.buffer_width as i32;
+    let height = app.viewport.buffer_height as i32;
+    if verbose {
+        eprintln!(
+            "ufm {VERSION}: {input_count} input path(s), requested window {width}x{height}, scaling={}",
+            app.config.scaling_mode.as_str()
+        );
     }
-
-    let initial_title = app.borrow().format_overlay_text(&config.title_text);
 
     // Initial window configuration
     let app_cfg = match optics_app::Config::new(&initial_title).and_then(|cfg| cfg.app_id(&app_id))
     {
         Ok(cfg) => cfg
-            .size(config.width, config.height)
+            .size(width, height)
             .devtools(optics_app::DevtoolsMode::Env),
         Err(e) => {
             eprintln!("ufm: invalid window configuration: {e}");
@@ -275,22 +261,20 @@ pub fn run() {
         }
     };
 
-    let app_event = Rc::clone(&app);
-    let app_start = Rc::clone(&app);
-    let app_stop = Rc::clone(&app);
-    let app_build = Rc::clone(&app);
+    let app = Rc::new(RefCell::new(app));
+    // Only the recording callback requires a 'static capture.
     let app_record = Rc::clone(&app);
 
     let result = optics_app::Application::builder(app_cfg)
-        .on_event(move |event| {
+        .on_event(|event| {
             // SAFETY: Optics delivers the active payload for this event tag.
-            unsafe { app_event.borrow_mut().on_event(event) }
+            unsafe { app.borrow_mut().on_event(event) }
         })
-        .on_start(move |host| app_start.borrow_mut().on_start(&host))
-        .on_stop(move |host| app_stop.borrow_mut().on_stop(&host))
+        .on_start(|host| app.borrow_mut().on_start(&host))
+        .on_stop(|host| app.borrow_mut().on_stop(&host))
         .on_record(move |mut host| app_record.borrow_mut().on_record(&mut host))
-        .run(move |frame, input| {
-            app_build.borrow_mut().on_build(frame, input);
+        .run(|frame, input| {
+            app.borrow_mut().on_build(frame, input);
         });
 
     if let Err(e) = result {

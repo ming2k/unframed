@@ -1,7 +1,7 @@
 //! Canvas gestures use logical window coordinates, including on HiDPI outputs.
 
-use optics_app::ui::{mods, MouseButton};
-use optics_app::window::{self, sys, Cursor};
+use optics_app::ui::{mods, CursorHint, MouseButton};
+use optics_app::window::sys;
 use optics_app::Input;
 
 use crate::viewport::{Viewport, ZoomSource};
@@ -29,7 +29,6 @@ struct Drag {
 pub(crate) struct Pointer {
     drag: Option<Drag>,
     cursor: Point,
-    receives_events: bool,
     // A frame snapshot only retains the last cursor position. Keep the position
     // at each button edge and scroll, coalescing intervening motion.
     actions: Vec<(Point, Action)>,
@@ -41,7 +40,6 @@ impl Pointer {
     pub(crate) unsafe fn observe(&mut self, event: &sys::optics_window_event) {
         use sys::optics_window_button::*;
         use sys::optics_window_event_type::*;
-        self.receives_events = true;
         // SAFETY: each payload is accessed only under its corresponding tag.
         let action = match event.type_ {
             OPTICS_WINDOW_EVENT_POINTER_MOVE | OPTICS_WINDOW_EVENT_POINTER_ENTER => {
@@ -86,9 +84,7 @@ impl Pointer {
     pub(crate) fn cancel(&mut self) -> bool {
         self.actions.clear();
         let changed = self.selection().is_some();
-        if self.drag.take().is_some() {
-            window::set_cursor(Cursor::Default);
-        }
+        self.drag = None;
         changed
     }
 
@@ -98,22 +94,6 @@ impl Pointer {
         if !x.is_finite() || !y.is_finite() {
             return self.cancel();
         }
-        // Also support hosts that deliver just a folded Input (e.g. Ui::frame).
-        if !self.receives_events {
-            for b in [MouseButton::Left, MouseButton::Right] {
-                if input.mouse_pressed(b) {
-                    self.actions.push((point, Action::Button(b, true)));
-                }
-                if input.mouse_released(b) {
-                    self.actions.push((point, Action::Button(b, false)));
-                }
-            }
-            let steps = input.scroll().1 as f64 + input.scroll_pixels().1 as f64 / PIXELS_PER_NOTCH;
-            if steps != 0.0 {
-                self.actions.push((point, Action::Scroll(steps)));
-            }
-        }
-
         let (w, h) = size;
         let mut changed = false;
         for (pos, action) in self.actions.drain(..) {
@@ -172,12 +152,17 @@ impl Pointer {
                 self.drag = None;
             }
         }
-        window::set_cursor(match self.drag {
-            Some(drag) if drag.selecting => Cursor::Crosshair,
-            Some(_) => Cursor::Grabbing,
-            None => Cursor::Default,
-        });
         changed
+    }
+
+    pub(crate) fn cursor_hint(&self) -> Option<CursorHint> {
+        self.drag.map(|drag| {
+            if drag.selecting {
+                CursorHint::Crosshair
+            } else {
+                CursorHint::Grabbing
+            }
+        })
     }
 }
 
@@ -213,7 +198,6 @@ mod tests {
             .set_scroll(0.0, 1.0)
             .set_mouse_pressed(MouseButton::Left, true)
             .set_mouse_released(MouseButton::Left, true);
-        pointer.receives_events = true;
         pointer.actions.extend([
             ((50.0, 50.0), Action::Button(MouseButton::Left, true)),
             ((100.0, 60.0), Action::Button(MouseButton::Left, false)),

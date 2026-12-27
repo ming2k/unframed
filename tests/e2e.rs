@@ -49,8 +49,8 @@ fn wheel_and_box_zoom_through_headless_window() {
     // A transparent image exposes the checkerboard, whose edges track the image bounds.
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="96" height="72"/>"#;
     let config = Config {
-        width: 160,
-        height: 120,
+        width: Some(160),
+        height: Some(120),
         scaling_mode: ScalingMode::None,
         background: BackgroundMode::Solid(0xff00_0000),
         transparency_grid: TransparencyGrid::ChecksLight,

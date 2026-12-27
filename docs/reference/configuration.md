@@ -39,8 +39,8 @@ Lines starting with `#` or `;` are treated as comments and ignored.
 | `background` | String | `000000` | Canvas background. Either `checks` for a transparency checkerboard or a 6-digit hex color (`RRGGBB`). |
 | `transparency_grid` | String | `checks-light` | Image transparency backing mode: `checks-light` (Photoshop style), `checks-dark`, `white`, `black`, or `off`. |
 | `fullscreen` | Boolean | `false` | When `true`, Unframed opens directly in fullscreen mode. |
-| `width` | Integer | `1280` | Initial window pixel width. |
-| `height` | Integer | `720` | Initial window pixel height. |
+| `width` | Integer | Unset | Requested logical window width. |
+| `height` | Integer | Unset | Requested logical window height. |
 | `initial_pan` | Float pair | `50 50` | Initial image centering percentage (`0 0` = top-left, `50 50` = center). |
 | `list_files_at_exit`| Boolean | `false` | When `true`, prints remaining unviewed paths to stdout on exit. |
 | `loop_input` | Boolean | `true` | When `true`, reaching the end of the playlist wraps to the beginning. |
@@ -55,6 +55,14 @@ Lines starting with `#` or `;` are treated as comments and ignored.
 | `suppress_default_binds` | Boolean | `false` | When `true`, Unframed clears all default keybindings. |
 | `title_text` | String | Template | Format string used to update the Wayland window title. |
 | `upscaling_method` | String | `linear` | Upscaling filter: `linear` (smooth) or `nearest_neighbour` (pixelated). |
+
+### Initial window size
+
+With both dimensions unset, Unframed requests the first selected image’s dimensions in logical pixels, scaling down proportionally to fit within 1280 × 720. With no image, the default is 1280 × 720. Switching images leaves the window size unchanged.
+
+Each CLI flag (`-W` or `-H`) overrides the corresponding configuration value. With one dimension specified, Unframed calculates the other from the image aspect ratio. With both specified, it requests those dimensions directly. Remove both entries from older configuration files to enable automatic sizing.
+
+A Wayland compositor can supply a size for either axis, including a remembered window size. Optics uses the requested dimension for each axis the compositor leaves at zero, subject to the compositor’s initial bounds.
 
 ---
 

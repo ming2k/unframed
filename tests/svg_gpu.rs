@@ -16,8 +16,8 @@ fn svg_subpixel_detail_survives_upload_zoom_pan_and_rotation() {
         <rect x="4" width="0.125" height="8" fill="white"/>
     </svg>"#;
     let config = Config {
-        width: 128,
-        height: 128,
+        width: Some(128),
+        height: Some(128),
         transparency_grid: TransparencyGrid::Off,
         ..Default::default()
     };
